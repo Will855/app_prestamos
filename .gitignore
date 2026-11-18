@@ -1,0 +1,50 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build output
+dist/
+build/
+*.tsbuildinfo
+
+# Environment - NEVER commit secrets
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+yarn-error.log*
+server.log
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Test artifacts / e2e
+.e2e/
+coverage/
+test-results/
+playwright-report/
+
+# Frappe bench artifacts (large, environment-specific)
+workspace/frappe-bench/sites/*/public/files/
+workspace/frappe-bench/sites/*/private/files/
+workspace/frappe-bench/sites/*/logs/
+workspace/frappe-bench/logs/
+workspace/frappe-bench/config/*.json
+workspace/frappe-bench/sites/*/site_config.json
+workspace/frappe-bench/sites/common_site_config.json
+workspace/frappe-bench/sites/assets/
+workspace/frappe-bench/apps/*/node_modules/
+workspace/frappe-bench/apps/*/*.egg-info/
+**/__pycache__/
+*.pyc
+
+# Third-party Frappe/ERPNext/Lending app clones (upstream, sin modificar).
+# Se(clonan con: cd workspace/frappe-bench && bench get-app lending
+workspace/frappe-bench/apps/

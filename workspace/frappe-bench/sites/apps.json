@@ -1,0 +1,31 @@
+{
+    "frappe": {
+        "resolution": {
+            "commit_hash": null,
+            "branch": null
+        },
+        "required": [],
+        "idx": 1,
+        "version": "15.126.0"
+    },
+    "erpnext": {
+        "is_repo": true,
+        "resolution": {
+            "commit_hash": "c7158bc7b2e5572d65b10f68a4bd5c178f97eeb7",
+            "branch": "version-15"
+        },
+        "required": [],
+        "idx": 2,
+        "version": "15.124.4"
+    },
+    "lending": {
+        "is_repo": true,
+        "resolution": {
+            "commit_hash": "7ec2bba1471d98e2e0bb08adbce39ae84c78ded9",
+            "branch": "version-15"
+        },
+        "required": [],
+        "idx": 3,
+        "version": "0.0.1"
+    }
+}

@@ -1,0 +1,68 @@
+import { useState, useCallback } from 'react';
+import { Transaction, UserCreditProfile } from '../types';
+
+interface UseUbiiTransfersProps {
+  user: UserCreditProfile;
+  setUser: React.Dispatch<React.SetStateAction<UserCreditProfile>>;
+  onToast?: (msg: string) => void;
+  reloadUserData?: () => void;
+}
+
+export function useUbiiTransfers({
+  setUser,
+  onToast,
+  reloadUserData,
+}: UseUbiiTransfersProps) {
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [isP2POpen, setIsP2POpen] = useState(false);
+  const [isReceiveOpen, setIsReceiveOpen] = useState(false);
+  const [isBinancePayOpen, setIsBinancePayOpen] = useState(false);
+
+  const addTransaction = useCallback((tx: Transaction) => {
+    setTransactions((prev) => [tx, ...prev]);
+  }, []);
+
+  const handleP2pSuccess = useCallback((amount: number, recipientName: string) => {
+    setUser((prev) => ({
+      ...prev,
+      availableLimit: Math.max(0, prev.availableLimit - amount),
+    }));
+
+    setTransactions((prev) => [
+      {
+        id: `tx-${Date.now()}`,
+        type: 'transfer_sent',
+        title: `Envío P2P a ${recipientName}`,
+        description: 'Transferencia inmediata de cupo',
+        date: 'Recién procesado',
+        amount: amount,
+        positive: false,
+      },
+      ...prev,
+    ]);
+
+    setIsP2POpen(false);
+    onToast?.(`⚡ ¡Enviaste $${amount.toFixed(2)} USD a ${recipientName} con éxito!`);
+    reloadUserData?.();
+  }, [setUser, onToast, reloadUserData]);
+
+  const handleBinancePaySuccess = useCallback((orderId: string, amount: number) => {
+    setIsBinancePayOpen(false);
+    onToast?.(`✅ Pago Binance Pay conciliado en blockchain ($${amount.toFixed(2)} USDT)`);
+    reloadUserData?.();
+  }, [onToast, reloadUserData]);
+
+  return {
+    transactions,
+    setTransactions,
+    addTransaction,
+    isP2POpen,
+    setIsP2POpen,
+    isReceiveOpen,
+    setIsReceiveOpen,
+    isBinancePayOpen,
+    setIsBinancePayOpen,
+    handleP2pSuccess,
+    handleBinancePaySuccess,
+  };
+}

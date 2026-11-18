@@ -1,0 +1,16 @@
+{
+  "short_name": "Crédito",
+  "name": "Ubii Crédito Móvil",
+  "icons": [
+    {
+      "src": "/logo.svg",
+      "type": "image/svg+xml",
+      "sizes": "192x192 512x512"
+    }
+  ],
+  "start_url": "/",
+  "background_color": "#0B0E14",
+  "theme_color": "#0B0E14",
+  "display": "standalone",
+  "orientation": "portrait"
+}

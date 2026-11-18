@@ -1,0 +1,46 @@
+services:
+  mariadb:
+    image: mariadb:10.6
+    container_name: lending-mariadb
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --skip-character-set-client-handshake
+      - --skip-innodb-read-only-compressed
+    environment:
+      MYSQL_ROOT_PASSWORD: 123
+      MARIADB_AUTO_UPGRADE: "1"
+    volumes:
+      - mariadb-data:/var/lib/mysql
+
+  redis-cache:
+    image: redis:alpine
+    container_name: lending-redis-cache
+    restart: unless-stopped
+
+  redis-queue:
+    image: redis:alpine
+    container_name: lending-redis-queue
+    restart: unless-stopped
+
+  frappe:
+    image: frappe/bench:latest
+    container_name: lending-frappe-dev
+    restart: unless-stopped
+    command: bash -c "printf '[client]\nssl=0\n' > ~/.my.cnf && sleep infinity"
+    environment:
+      - SHELL=/bin/bash
+    volumes:
+      - ./workspace:/workspace
+    working_dir: /workspace
+    ports:
+      - "8000:8000"
+      - "9000:9000"
+    depends_on:
+      - mariadb
+      - redis-cache
+      - redis-queue
+
+volumes:
+  mariadb-data:

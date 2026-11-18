@@ -1,0 +1,89 @@
+import { Router, Request, Response } from 'express';
+import { kycService } from '../services/kycService.js';
+import { validateBody } from '../middlewares/validateRequest.js';
+import { asyncHandler } from '../middlewares/errorHandler.js';
+import { ApiResponse, PendingKycItem, ApproveKycDto, RejectKycDto } from '../types/index.js';
+
+export const adminKycRouter = Router();
+
+/**
+ * GET /api/admin/kyc/pending
+ * Listar verificaciones de identidad pendientes de revisión
+ */
+adminKycRouter.get(
+  '/pending',
+  asyncHandler(async (_req: Request, res: Response): Promise<void> => {
+    const list: PendingKycItem[] = await kycService.getPendingKycList();
+
+    const response: ApiResponse<PendingKycItem[]> = {
+      success: true,
+      count: list.length,
+      data: list,
+    };
+
+    res.json(response);
+  })
+);
+
+/**
+ * POST /api/admin/kyc/approve
+ * Aprobar verificación KYC ejecutando auditoría, notificación por correo y activación de línea
+ */
+adminKycRouter.post(
+  '/approve',
+  validateBody<ApproveKycDto>(['profileId']),
+  asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const { profileId, notes, reviewerId, riskScore } = req.body;
+    const ipAddress = (req.headers['x-forwarded-for'] as string) || req.ip || req.socket.remoteAddress;
+    const userAgent = req.headers['user-agent'] || 'Ubii Admin Back-Office';
+
+    const result = await kycService.approveKyc(
+      profileId,
+      notes,
+      reviewerId,
+      riskScore,
+      ipAddress,
+      userAgent
+    );
+
+    const response: ApiResponse = {
+      success: true,
+      message: 'Verificación KYC aprobada exitosamente y línea de crédito activada.',
+      details: result.rpcResult,
+      data: result.profile,
+    };
+
+    res.json(response);
+  })
+);
+
+/**
+ * POST /api/admin/kyc/reject
+ * Rechazar verificación KYC con motivo documentado
+ */
+adminKycRouter.post(
+  '/reject',
+  validateBody<RejectKycDto>(['profileId']),
+  asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const { profileId, reason, reviewerId } = req.body;
+    const ipAddress = (req.headers['x-forwarded-for'] as string) || req.ip || req.socket.remoteAddress;
+    const userAgent = req.headers['user-agent'] || 'Ubii Admin Back-Office';
+
+    const result = await kycService.rejectKyc(
+      profileId,
+      reason,
+      reviewerId,
+      ipAddress,
+      userAgent
+    );
+
+    const response: ApiResponse = {
+      success: true,
+      message: 'Verificación KYC rechazada con motivo documentado.',
+      details: result.rpcResult,
+      data: result.profile,
+    };
+
+    res.json(response);
+  })
+);
