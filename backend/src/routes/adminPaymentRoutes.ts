@@ -2,9 +2,13 @@ import { Router, Request, Response } from 'express';
 import { paymentService } from '../services/paymentService.js';
 import { validateBody } from '../middlewares/validateRequest.js';
 import { asyncHandler } from '../middlewares/errorHandler.js';
+import { requireStaff } from '../middlewares/auth.js';
 import { ApiResponse, PendingPaymentItem, ApprovePaymentDto, RejectPaymentDto } from '../types/index.js';
 
 export const adminPaymentRouter = Router();
+
+// La conciliacion bancaria es exclusiva del personal autorizado.
+adminPaymentRouter.use(requireStaff);
 
 /**
  * GET /api/admin/payments/pending

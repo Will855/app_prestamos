@@ -5,9 +5,10 @@ import { config } from './config/env.js';
 import { pool } from './config/db.js';
 import { requestLogger } from './middlewares/requestLogger.js';
 import { errorHandler } from './middlewares/errorHandler.js';
+import { requireAuth, requireStaff } from './middlewares/auth.js';
 import { adminKycRouter } from './routes/adminKycRoutes.js';
 import { adminPaymentRouter } from './routes/adminPaymentRoutes.js';
-import { binanceRouter } from './routes/binanceRoutes.js';
+import { binanceRouter, binanceWebhookRouter } from './routes/binanceRoutes.js';
 import { bcvRouter } from './routes/bcvRoutes.js';
 import { notificationRouter } from './routes/notificationRoutes.js';
 import { p2pRouter } from './routes/p2pRoutes.js';
@@ -16,6 +17,7 @@ import { frappeRouter } from './routes/frappeRoutes.js';
 import { paymentRouter } from './routes/paymentRoutes.js';
 import { loanRouter } from './routes/loanRoutes.js';
 import { bankAccountRouter } from './routes/bankAccountRoutes.js';
+import { staffRouter } from './routes/staffRoutes.js';
 import { ApiResponse } from './types/index.js';
 
 const app = express();
@@ -72,17 +74,25 @@ app.get(['/health', '/api/health'], async (_req: Request, res: Response) => {
 });
 
 // Modular API routes
-app.use('/api/admin/kyc', adminKycRouter);
-app.use('/api/admin/payments', adminPaymentRouter);
-app.use('/api/binance', binanceRouter);
+//
+// Politica de acceso:
+//   - Publico  : solo lectura de cotizacion BCV y el webhook de Binance Pay
+//                (protegido por firma criptografica, no por sesion).
+//   - Auth     : requiere un access token valido de Supabase (prestatario).
+//   - Staff    : requiere un access token valido de personal (prestamista).
 app.use('/api/bcv', bcvRouter);
-app.use('/api/notifications', notificationRouter);
-app.use('/api/p2p', p2pRouter);
-app.use('/api/email', emailRouter);
-app.use('/api/frappe', frappeRouter);
-app.use('/api/payments', paymentRouter);
-app.use('/api/loans', loanRouter);
-app.use('/api/bank-accounts', bankAccountRouter);
+app.use('/api/binance/webhook', binanceWebhookRouter);
+app.use('/api/binance', requireAuth, binanceRouter);
+app.use('/api/admin/kyc', requireStaff, adminKycRouter);
+app.use('/api/admin/payments', requireStaff, adminPaymentRouter);
+app.use('/api/frappe', requireStaff, frappeRouter);
+app.use('/api/email', requireStaff, emailRouter);
+app.use('/api/staff', staffRouter);
+app.use('/api/notifications', requireAuth, notificationRouter);
+app.use('/api/p2p', requireAuth, p2pRouter);
+app.use('/api/payments', requireAuth, paymentRouter);
+app.use('/api/loans', requireAuth, loanRouter);
+app.use('/api/bank-accounts', requireAuth, bankAccountRouter);
 
 // 404 Catch-All Handler
 app.use((req: Request, res: Response) => {

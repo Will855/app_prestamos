@@ -1,4 +1,32 @@
+import { supabase } from './supabaseClient';
+
 const BACKEND_URL = import.meta.env.VITE_BACKEND_API_URL || 'http://localhost:4000/api';
+
+/**
+ * Wrapper de fetch que adjunta el access token de la sesion de Supabase.
+ *
+ * El backend exige `Authorization: Bearer <token>` en toda ruta protegida, y
+ * deriva el perfil del actor del token en vez de confiar en el cuerpo.
+ */
+const authFetch = async (input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> => {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const token = data.session?.access_token;
+
+    const headers = new Headers(init.headers || {});
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
+    if (!headers.has('Content-Type') && typeof init.body === 'string') {
+      headers.set('Content-Type', 'application/json');
+    }
+
+    return await fetch(input, { ...init, headers });
+  } catch (err) {
+    console.warn('[apiService] No fue posible adjuntar el token de sesion:', err);
+    return fetch(input, init);
+  }
+};
 
 export interface BcvRateResponse {
   success: boolean;
@@ -95,7 +123,7 @@ export const apiService = {
    */
   async getBcvRate(): Promise<BcvRateResponse> {
     try {
-      const res = await fetch(`${BACKEND_URL}/bcv/rate`);
+      const res = await authFetch(`${BACKEND_URL}/bcv/rate`);
       if (!res.ok) throw new Error('Error al obtener tasa BCV');
       return await res.json();
     } catch {
@@ -116,7 +144,7 @@ export const apiService = {
    */
   async calculateIgtf(amountUSD: number, paymentMethod: string): Promise<IgtfCalculationResponse> {
     try {
-      const res = await fetch(`${BACKEND_URL}/bcv/calculate-igtf`, {
+      const res = await authFetch(`${BACKEND_URL}/bcv/calculate-igtf`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ amountUSD, paymentMethod }),
@@ -147,7 +175,7 @@ export const apiService = {
    * 3. Búsqueda de beneficiario P2P en tiempo real
    */
   async lookupP2pRecipient(identifier: string): Promise<P2PRecipient | null> {
-    const res = await fetch(`${BACKEND_URL}/p2p/lookup-recipient`, {
+    const res = await authFetch(`${BACKEND_URL}/p2p/lookup-recipient`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ identifier }),
@@ -175,7 +203,7 @@ export const apiService = {
       headers['Idempotency-Key'] = params.idempotencyKey;
     }
 
-    const res = await fetch(`${BACKEND_URL}/p2p/transfer`, {
+    const res = await authFetch(`${BACKEND_URL}/p2p/transfer`, {
       method: 'POST',
       headers,
       body: JSON.stringify(params),
@@ -200,7 +228,7 @@ export const apiService = {
     loanId?: string;
     installmentId?: string;
   }) {
-    const res = await fetch(`${BACKEND_URL}/binance/create-order`, {
+    const res = await authFetch(`${BACKEND_URL}/binance/create-order`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
@@ -223,7 +251,7 @@ export const apiService = {
     amount: number;
     note?: string;
   }) {
-    const res = await fetch(`${BACKEND_URL}/binance/payout`, {
+    const res = await authFetch(`${BACKEND_URL}/binance/payout`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
@@ -240,7 +268,7 @@ export const apiService = {
    * 6.1 Consultar estado de orden Binance Pay
    */
   async getBinanceOrderStatus(orderId: string) {
-    const res = await fetch(`${BACKEND_URL}/binance/order/${encodeURIComponent(orderId)}`);
+    const res = await authFetch(`${BACKEND_URL}/binance/order/${encodeURIComponent(orderId)}`);
     const data = await res.json();
     if (!res.ok || !data.success) {
       throw new Error(data.error || 'Error al consultar orden de Binance Pay.');
@@ -257,7 +285,7 @@ export const apiService = {
     concept?: string;
     expiresInMinutes?: number;
   }) {
-    const res = await fetch(`${BACKEND_URL}/p2p/qr/create`, {
+    const res = await authFetch(`${BACKEND_URL}/p2p/qr/create`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
@@ -276,7 +304,7 @@ export const apiService = {
     requestId: string;
     payerProfileId: string;
   }) {
-    const res = await fetch(`${BACKEND_URL}/p2p/qr/fulfill`, {
+    const res = await authFetch(`${BACKEND_URL}/p2p/qr/fulfill`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
@@ -297,7 +325,7 @@ export const apiService = {
         ? `${BACKEND_URL}/notifications/${profileId}?category=${category}`
         : `${BACKEND_URL}/notifications/${profileId}`;
 
-      const res = await fetch(url);
+      const res = await authFetch(url);
       if (!res.ok) throw new Error('Error al obtener notificaciones');
       const data = await res.json();
       return {
@@ -311,7 +339,7 @@ export const apiService = {
 
   async markNotificationRead(id: string, profileId?: string) {
     try {
-      await fetch(`${BACKEND_URL}/notifications/${id}/read`, {
+      await authFetch(`${BACKEND_URL}/notifications/${id}/read`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ profileId }),
@@ -323,7 +351,7 @@ export const apiService = {
 
   async markAllNotificationsRead(profileId: string) {
     try {
-      await fetch(`${BACKEND_URL}/notifications/mark-all-read`, {
+      await authFetch(`${BACKEND_URL}/notifications/mark-all-read`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ profileId }),
@@ -335,7 +363,7 @@ export const apiService = {
 
   async registerPushSubscription(profileId: string, subscription: any) {
     try {
-      const res = await fetch(`${BACKEND_URL}/notifications/push-subscription`, {
+      const res = await authFetch(`${BACKEND_URL}/notifications/push-subscription`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ profileId, subscription }),
@@ -351,7 +379,7 @@ export const apiService = {
    * 8. Mesa de Control: Admin KYC
    */
   async getPendingKyc(): Promise<PendingKycItem[]> {
-    const res = await fetch(`${BACKEND_URL}/admin/kyc/pending`);
+    const res = await authFetch(`${BACKEND_URL}/admin/kyc/pending`);
     const data = await res.json();
     if (!res.ok || !data.success) {
       throw new Error(data.error || 'Error al obtener solicitudes KYC');
@@ -360,7 +388,7 @@ export const apiService = {
   },
 
   async approveKyc(profileId: string, notes?: string, reviewerId?: string, riskScore: number = 10) {
-    const res = await fetch(`${BACKEND_URL}/admin/kyc/approve`, {
+    const res = await authFetch(`${BACKEND_URL}/admin/kyc/approve`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ profileId, notes, reviewerId, riskScore }),
@@ -373,7 +401,7 @@ export const apiService = {
   },
 
   async rejectKyc(profileId: string, reason: string, reviewerId?: string) {
-    const res = await fetch(`${BACKEND_URL}/admin/kyc/reject`, {
+    const res = await authFetch(`${BACKEND_URL}/admin/kyc/reject`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ profileId, reason, reviewerId }),
@@ -389,7 +417,7 @@ export const apiService = {
    * 9. Mesa de Control: Admin Conciliación de Pagos
    */
   async getPendingPayments(): Promise<PendingPaymentItem[]> {
-    const res = await fetch(`${BACKEND_URL}/admin/payments/pending`);
+    const res = await authFetch(`${BACKEND_URL}/admin/payments/pending`);
     const data = await res.json();
     if (!res.ok || !data.success) {
       throw new Error(data.error || 'Error al obtener pagos pendientes');
@@ -398,7 +426,7 @@ export const apiService = {
   },
 
   async approvePayment(paymentId: string, reviewerId?: string) {
-    const res = await fetch(`${BACKEND_URL}/admin/payments/approve`, {
+    const res = await authFetch(`${BACKEND_URL}/admin/payments/approve`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ paymentId, reviewerId }),
@@ -411,7 +439,7 @@ export const apiService = {
   },
 
   async rejectPayment(paymentId: string, reason: string, reviewerId?: string) {
-    const res = await fetch(`${BACKEND_URL}/admin/payments/reject`, {
+    const res = await authFetch(`${BACKEND_URL}/admin/payments/reject`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ paymentId, reason, reviewerId }),
@@ -436,7 +464,7 @@ export const apiService = {
     payerPhone?: string;
     receiptFile?: File | null;
   }) {
-    const res = await fetch(`${BACKEND_URL}/payments/report`, {
+    const res = await authFetch(`${BACKEND_URL}/payments/report`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -459,7 +487,7 @@ export const apiService = {
    * 11. Cuentas Bancarias de Desembolso (SUDEBAN compliance)
    */
   async getBankAccounts(profileId: string) {
-    const res = await fetch(`${BACKEND_URL}/bank-accounts/profile/${profileId}`);
+    const res = await authFetch(`${BACKEND_URL}/bank-accounts/profile/${profileId}`);
     const data = await res.json();
     if (!res.ok || !data.success) {
       throw new Error(data.error || 'Error al obtener cuentas bancarias');
@@ -479,7 +507,7 @@ export const apiService = {
     accountHolderName: string;
     isDefault?: boolean;
   }) {
-    const res = await fetch(`${BACKEND_URL}/bank-accounts`, {
+    const res = await authFetch(`${BACKEND_URL}/bank-accounts`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(accountData),
@@ -492,7 +520,7 @@ export const apiService = {
   },
 
   async deleteBankAccount(id: string, profileId: string) {
-    const res = await fetch(`${BACKEND_URL}/bank-accounts/${id}?profileId=${profileId}`, {
+    const res = await authFetch(`${BACKEND_URL}/bank-accounts/${id}?profileId=${profileId}`, {
       method: 'DELETE',
     });
     const data = await res.json();
@@ -511,7 +539,7 @@ export const apiService = {
     termWeeks: number;
     bankAccountId?: string;
   }) {
-    const res = await fetch(`${BACKEND_URL}/loans/request`, {
+    const res = await authFetch(`${BACKEND_URL}/loans/request`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),

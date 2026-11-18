@@ -2,9 +2,22 @@ import { Router, Request, Response } from 'express';
 import { binanceService } from '../services/binanceService.js';
 import { validateBody } from '../middlewares/validateRequest.js';
 import { asyncHandler } from '../middlewares/errorHandler.js';
+import { requireAuth } from '../middlewares/auth.js';
 import { CreateBinanceOrderDto, BinancePayoutDto, ApiResponse } from '../types/index.js';
 
 export const binanceRouter = Router();
+
+/**
+ * Router PUBLICO del webhook de Binance Pay.
+ *
+ * Binance Pay notifica desde su propia infraestructura: no llega un access
+ * token de Supabase en la peticion. La proteccion es criptografica (firma
+ * HMAC-SHA512 sobre timestamp + nonce + cuerpo crudo, con ventana anti-replay),
+ * por eso NO debe pasar por requireAuth.
+ *
+ * Se monta en /api/binance/webhook desde server.ts.
+ */
+export const binanceWebhookRouter = Router();
 
 /**
  * POST /api/binance/create-order
@@ -45,8 +58,8 @@ binanceRouter.post(
  * POST /api/binance/webhook
  * Webhook de Binance Pay con validación estricta de firma criptográfica HMAC-SHA512 y timestamp
  */
-binanceRouter.post(
-  '/webhook',
+binanceWebhookRouter.post(
+  '/',
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const timestampHeader = req.header('Binancepay-Timestamp');
     const nonceHeader = req.header('Binancepay-Nonce');

@@ -4,8 +4,11 @@ import { validateBody } from '../middlewares/validateRequest.js';
 import { asyncHandler } from '../middlewares/errorHandler.js';
 import { ApiResponse, ReportPaymentDto } from '../types/index.js';
 import { query } from '../config/db.js';
+import { requireAuth } from '../middlewares/auth.js';
 
 export const paymentRouter = Router();
+
+paymentRouter.use(requireAuth);
 
 /**
  * POST /api/payments/report
@@ -43,6 +46,23 @@ paymentRouter.get(
   '/loan/:loanId',
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const loanId = String(req.params.loanId);
+
+    // Un prestatario solo puede consultar los pagos de sus propios creditos.
+    if (req.actor!.role === 'borrower') {
+      const ownerRes = await query(
+        `SELECT 1 FROM public.ubii_loans l
+           JOIN public.ubii_profiles p ON p.id = l.profile_id
+          WHERE l.id = $1 AND p.auth_user_id = $2`,
+        [loanId, req.actor!.authUserId]
+      );
+      if (ownerRes.rowCount === 0) {
+        res.status(403).json({
+          success: false,
+          error: 'No tiene permisos para consultar los pagos de este credito.',
+        });
+        return;
+      }
+    }
 
     const payRes = await query(
       `SELECT 

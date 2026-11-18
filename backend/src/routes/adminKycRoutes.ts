@@ -2,9 +2,13 @@ import { Router, Request, Response } from 'express';
 import { kycService } from '../services/kycService.js';
 import { validateBody } from '../middlewares/validateRequest.js';
 import { asyncHandler } from '../middlewares/errorHandler.js';
+import { requireStaff } from '../middlewares/auth.js';
 import { ApiResponse, PendingKycItem, ApproveKycDto, RejectKycDto } from '../types/index.js';
 
 export const adminKycRouter = Router();
+
+// La mesa de control es exclusiva del personal autorizado.
+adminKycRouter.use(requireStaff);
 
 /**
  * GET /api/admin/kyc/pending

@@ -118,36 +118,14 @@ export const authService = {
   },
 
   /**
-   * Manually approve KYC as compliance operator
+   * NOTA: la aprobacion/rechazo de KYC NO se expone en el cliente.
+   *
+   * `approve_ubii_kyc` / `reject_ubii_kyc` son SECURITY DEFINER (owner
+   * postgres, BYPASSRLS). Invocarlas desde el navegador permitia que el
+   * prestatario se auto-aprobara su propia identidad. Esa operacion vive
+   * ahora exclusivamente en el backend (GET/POST /api/admin/kyc/*),
+   * protegida por requireStaff.
    */
-  async approveKyc(profileId: string, notes: string = 'Aprobado manualmente por analista') {
-    const { data, error } = await supabase.rpc('approve_ubii_kyc', {
-      p_profile_id: profileId,
-      p_notes: notes,
-    });
-
-    if (error) {
-      throw new Error(error.message);
-    }
-
-    return data;
-  },
-
-  /**
-   * Manually reject KYC
-   */
-  async rejectKyc(profileId: string, reason: string) {
-    const { data, error } = await supabase.rpc('reject_ubii_kyc', {
-      p_profile_id: profileId,
-      p_reason: reason,
-    });
-
-    if (error) {
-      throw new Error(error.message);
-    }
-
-    return data;
-  },
 
   /**
    * Register a new user in Supabase Auth & create their Ubii profile with Tier 1 credit line
@@ -250,8 +228,25 @@ export const authService = {
 
   /**
    * Fetch complete user dashboard data from Supabase
+   *
+   * `get_ubii_user_data` es SECURITY DEFINER y acepta un identificador de
+   * usuario arbitrario: consultarla con el id de otro abria su dashboard
+   * completo. Por eso se valida que el id solicitado sea el de la sesion
+   * activa; si no coincide, se rechaza la llamada.
    */
   async getDashboardData(authUserId: string): Promise<UserDashboardData | null> {
+    const sessionUser = await this.getCurrentSession();
+
+    if (!sessionUser) {
+      console.warn('getDashboardData: no hay sesion activa.');
+      return null;
+    }
+
+    if (sessionUser.id !== authUserId) {
+      console.error('getDashboardData: se intento consultar el dashboard de otra cuenta.');
+      return null;
+    }
+
     const { data, error } = await supabase.rpc('get_ubii_user_data', {
       p_auth_user_id: authUserId,
     });

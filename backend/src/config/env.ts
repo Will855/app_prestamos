@@ -14,6 +14,14 @@ export const config = {
   supabase: {
     url: process.env.SUPABASE_URL || 'http://127.0.0.1:54321',
     anonKey: process.env.SUPABASE_ANON_KEY || '',
+    // Secret de firma JWT de GoTrue. Permite validar el access token del PWA
+    // de forma local (HS256) sin depender de una llamada de red al Auth server.
+    jwtSecret: process.env.SUPABASE_JWT_SECRET || '',
+  },
+  staff: {
+    // Clave propia del API para integraciones servidor-a-servidor (webhooks, jobs).
+    // Si esta vacia, los endpoints de personal exigen un JWT de Supabase valido.
+    apiKey: process.env.STAFF_API_KEY || '',
   },
   smtp: {
     host: process.env.SMTP_HOST || '172.20.0.7',
