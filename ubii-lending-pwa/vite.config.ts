@@ -16,6 +16,7 @@ export default defineConfig({
           'vendor-supabase': ['@supabase/supabase-js'],
           'vendor-icons': ['lucide-react'],
           'vendor-utils': ['canvas-confetti', 'qrcode'],
+          'vendor-offline': ['dexie'],
         },
       },
     },

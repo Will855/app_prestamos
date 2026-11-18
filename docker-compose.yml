@@ -13,22 +13,56 @@ services:
       MARIADB_AUTO_UPGRADE: "1"
     volumes:
       - mariadb-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
 
   redis-cache:
     image: redis:alpine
     container_name: lending-redis-cache
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
 
   redis-queue:
     image: redis:alpine
     container_name: lending-redis-queue
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
 
   frappe:
     image: frappe/bench:latest
     container_name: lending-frappe-dev
     restart: unless-stopped
-    command: bash -c "printf '[client]\nssl=0\n' > ~/.my.cnf && sleep infinity"
+    # El bench arranca de verdad. Antes el contenedor corria `sleep infinity`
+    # y el site lending.localhost nunca servia: el Core contable quedaba
+    # cojeando y ningun prestamo se sincronizaba con ERPNext.
+    command:
+      - bash
+      - -c
+      - |
+        printf '[client]\nssl=0\n' > ~/.my.cnf
+        cd /workspace/frappe-bench
+        echo "Esperando a MariaDB y Redis..."
+        until mariadb -h mariadb -u root -p123 -e "SELECT 1" > /dev/null 2>&1; do
+          sleep 2
+        done
+        until redis-cli -h redis-cache ping > /dev/null 2>&1; do
+          sleep 2
+        done
+        echo "Arrancando el bench (frappe/erpnext/lending)..."
+        # `bench start` es un supervisor: relanza web, socketio y scheduler.
+        exec bench start
     environment:
       - SHELL=/bin/bash
     volumes:
@@ -38,9 +72,18 @@ services:
       - "8000:8000"
       - "9000:9000"
     depends_on:
-      - mariadb
-      - redis-cache
-      - redis-queue
+      mariadb:
+        condition: service_healthy
+      redis-cache:
+        condition: service_healthy
+      redis-queue:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8000/api/method/ping || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 90s
 
 volumes:
   mariadb-data:

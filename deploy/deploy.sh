@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+# =============================================================================
+# UBII LENDING - DESPLIEGUE EN LA VM (instabox-prestamos)
+# =============================================================================
+# Uso:  ./deploy.sh <comando>
+#
+#   bootstrap   Prepara la VM: directorios, .env, secrets, imagenes
+#   db          Levanta Postgres y restaura schema + datos de Ubii
+#   up          Levanta todo el stack (build de backend y PWA)
+#   down        Para el stack (conserva los volumenes)
+#   logs        Sigue los logs de un servicio
+#   status      Estado de los contenedores
+#   migrate     Aplica las migraciones SQL pendientes
+#   seed-staff  Crea el primer prestamista (personal)
+#   tunnel      Publica la app por HTTPS (cloudflared)
+#   verify      Pruebas de humo end-to-end
+#
+# La VM se accede por:  ssh -p 2222 ibssh_pxtheztpgjlcesczs4wwuln3du@ssh.instabox.sh
+# =============================================================================
+set -euo pipefail
+
+VM_HOST="${VM_HOST:-ibssh_pxtheztpgjlcesczs4wwuln3du@ssh.instabox.sh}"
+VM_PORT="${VM_PORT:-2222}"
+REMOTE_DIR="${REMOTE_DIR:-/data/home/user/ubii}"
+
+ssh_vm() {
+  ssh -p "$VM_PORT" -o BatchMode=yes -o StrictHostKeyChecking=no "$VM_HOST" "$@"
+}
+
+cmd="${1:-help}"
+shift || true
+
+case "$cmd" in
+  # --------------------------------------------------------------------
+  bootstrap)
+    echo ">> Preparando la VM..."
+    ssh_vm 'mkdir -p ~/ubii/{backend,pwa,dumps,migrations,postgres-init,bench}'
+    ssh_vm 'cd ~/ubii && [ -f .env ] || cp .env.example .env 2>/dev/null || echo "REVISAR: falta .env"'
+    echo ">> Descargando imagenes base (solo la primera vez, ~3 min)..."
+    ssh_vm 'docker pull public.ecr.aws/supabase/postgres:17.6.1.143 \
+                && docker pull public.ecr.aws/supabase/gotrue:v2.198.0 \
+                && docker pull public.ecr.aws/supabase/postgrest:v14.14 \
+                && docker pull public.ecr.aws/supabase/realtime:v2.34.53 \
+                && docker pull frappe/bench:latest \
+                && docker pull mariadb:10.6 \
+                && docker pull redis:alpine'
+    echo ">> Bootstrap completado."
+    ;;
+
+  # --------------------------------------------------------------------
+  db)
+    echo ">> Levantando Postgres..."
+    ssh_vm "cd ~/ubii && docker compose up -d postgres"
+    echo ">> Esperando a que Postgres este listo..."
+    ssh_vm "cd ~/ubii && until docker compose exec -T postgres pg_isready -U postgres >/dev/null 2>&1; do sleep 2; done"
+
+    echo ">> Aplicando permisos de Supabase (init)..."
+    ssh_vm "cd ~/ubii && docker compose exec -T postgres psql -U postgres -d postgres < postgres-init/00-ubii-permissions.sql" || \
+      echo "   (si falla, el init ya se aplico en el primer arranque)"
+
+    echo ">> Restaurando schema de Ubii..."
+    ssh_vm "cd ~/ubii && docker compose exec -T postgres psql -U postgres -d postgres -v ON_ERROR_STOP=1 < dumps/ubii_schema.sql" || \
+      echo "   (el schema ya existe: se omite)"
+
+    echo ">> Restaurando datos de Ubii..."
+    ssh_vm "cd ~/ubii && docker compose exec -T postgres psql -U postgres -d postgres -v ON_ERROR_STOP=1 < dumps/ubii_data.sql"
+
+    echo ">> Restaurando usuarios de Auth..."
+    ssh_vm "cd ~/ubii && docker compose exec -T postgres psql -U postgres -d postgres -v ON_ERROR_STOP=1 < dumps/auth_users.sql" || \
+      echo "   (usuarios ya existentes: se omite)"
+
+    echo ">> Base de datos restaurada."
+    ;;
+
+  # --------------------------------------------------------------------
+  up)
+    echo ">> Construyendo y levantando el stack completo..."
+    ssh_vm "cd ~/ubii && docker compose up -d --build"
+    echo ">> Esperando health checks..."
+    ssh_vm "cd ~/ubii && sleep 30 && docker compose ps"
+    ;;
+
+  # --------------------------------------------------------------------
+  down)
+    ssh_vm "cd ~/ubii && docker compose down"
+    ;;
+
+  # --------------------------------------------------------------------
+  logs)
+    service="${1:-backend}"
+    ssh_vm "cd ~/ubii && docker compose logs -f --tail=100 '$service'"
+    ;;
+
+  # --------------------------------------------------------------------
+  status)
+    ssh_vm "cd ~/ubii && docker compose ps && echo && df -h / | tail -1"
+    ;;
+
+  # --------------------------------------------------------------------
+  migrate)
+    echo ">> Aplicando migraciones de Ubii..."
+    for f in migration_staff_module.sql migration_security_final.sql; do
+      if ssh_vm "test -f ~/ubii/migrations/$f"; then
+        echo "   -> $f"
+        ssh_vm "cd ~/ubii && docker compose exec -T postgres psql -U postgres -d postgres -v ON_ERROR_STOP=1 < migrations/$f"
+      fi
+    done
+    echo ">> Migraciones aplicadas."
+    ;;
+
+  # --------------------------------------------------------------------
+  seed-staff)
+    # Uso: ./deploy.sh seed-staff <email> <nombre> <cedula> [rol] [branch_code]
+    email="${1:?email}"; nombre="${2:?nombre}"; cedula="${3:?cedula}"
+    rol="${4:-analyst}"; branch="${5:-}"
+    echo ">> Creando prestamista: $email ($rol)"
+
+    # El usuario debe existir en Supabase Auth con esa contraseña.
+    ssh_vm "cd ~/ubii && docker compose exec -T postgres psql -U postgres -d postgres -v ON_ERROR_STOP=1" <<SQL
+\\set ON_ERROR_STOP on
+INSERT INTO public.ubii_branches (code, name, region)
+VALUES ('PRIN', 'Principal', 'Caracas')
+ON CONFLICT (code) DO NOTHING;
+
+INSERT INTO public.ubii_staff (auth_user_id, email, full_name, cedula_type, cedula_number, role, branch_id, status)
+SELECT u.id, u.email, '$nombre', substr('$cedula', 1, 1), regexp_replace('$cedula', '[^0-9]', '', 'g'),
+       '$rol', (SELECT id FROM public.ubii_branches WHERE code = '$branch'), 'active'
+FROM auth.users u
+WHERE u.email = '$email'
+ON CONFLICT (email) DO UPDATE SET full_name = EXCLUDED.full_name, role = EXCLUDED.role;
+SQL
+    echo ">> Prestamista creado."
+    ;;
+
+  # --------------------------------------------------------------------
+  tunnel)
+    # Requiere un token de Cloudflare Tunnel. Sin token, no hay URL publica.
+    token="${CLOUDFLARE_TOKEN:-}"
+    if [ -z "$token" ]; then
+      echo "ERROR: define CLOUDFLARE_TOKEN o usa 'cloudflared tunnel login' en la VM."
+      echo "       Alternativa: Tailscale (sudo tailscale up)."
+      exit 1
+    fi
+    echo ">> Publicando por HTTPS (cloudflared)..."
+    ssh_vm "mkdir -p ~/.cloudflared && echo '$token' > ~/.cloudflared/token && \
+      nohup cloudflared tunnel --no-autoupdate run --token '$token' \
+      --url http://pwa:80 > /tmp/tunnel.log 2>&1 & sleep 12; cat /tmp/tunnel.log | grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' | head -1"
+    ;;
+
+  # --------------------------------------------------------------------
+  verify)
+    echo "== Pruebas de humo =="
+    ssh_vm "cd ~/ubii && docker compose ps --format '{{.Service}}: {{.Status}}'"
+    echo "-- health del backend --"
+    ssh_vm "docker exec ubii-backend wget -qO- http://localhost:4000/health 2>/dev/null || echo 'sin respuesta'"
+    echo
+    echo "-- health de Postgres --"
+    ssh_vm "docker exec ubii-postgres pg_isready -U postgres"
+    echo "-- health de GoTrue --"
+    ssh_vm "docker exec ubii-gotrue wget -qO- http://localhost:9999/health 2>/dev/null || echo 'sin respuesta'"
+    ;;
+
+  *)
+    sed -n '2,25p' "$0"
+    ;;
+esac

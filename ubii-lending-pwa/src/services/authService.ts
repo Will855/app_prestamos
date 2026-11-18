@@ -192,7 +192,7 @@ export const authService = {
 
     // If identifier doesn't look like an email, lookup email by cedula or phone via RPC
     if (!cleanId.includes('@')) {
-      const { data: lookupData, error: lookupError } = await supabase.rpc('lookup_ubii_login', {
+      const { data: lookupData, error: lookupError } = await supabase.rpc('lookup_ubii_login_email', {
         p_identifier: cleanId,
       });
 
