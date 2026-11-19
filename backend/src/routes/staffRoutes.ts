@@ -393,7 +393,7 @@ staffRouter.post(
  */
 staffRouter.post(
   '/collections',
-  validateBody(['paymentId', 'amount'], (body) => {
+  validateBody(['installmentId', 'amount'], (body) => {
     const amount = Number(body.amount);
     if (isNaN(amount) || amount <= 0) {
       return 'El monto debe ser un numero mayor a 0.';
@@ -401,7 +401,16 @@ staffRouter.post(
     return null;
   }),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
-    const { paymentId, amount } = req.body;
+    // ------------------------------------------------------------------
+    // (B3) La cobranza en campo se registra sobre una CUOTA, no sobre un
+    // pago.
+    //
+    // El prestamista en campo no crea un pago: llega, cobra y registra. El
+    // pago lo genera la propia cobranza. La version anterior de esta ruta
+    // buscaba un pago existente con ese id, que nunca existia, y la
+    // cobranza en campo fallaba siempre.
+    // ------------------------------------------------------------------
+    const { installmentId, amount } = req.body;
     const method = String(req.body.method || 'efectivo_campo');
     const notes = req.body.notes ? String(req.body.notes) : null;
     const reference = req.body.reference ? String(req.body.reference) : null;
@@ -410,7 +419,7 @@ staffRouter.post(
       `SELECT public.record_ubii_field_collection(
                 $1::uuid, $2::uuid, $3::numeric, $4::varchar, $5::text, $6::varchar
               ) as result`,
-      [paymentId, req.actor!.staffId, Number(amount), method, notes, reference]
+      [installmentId, req.actor!.staffId, Number(amount), method, notes, reference]
     );
 
     const result = rpcRes.rows[0]?.result;
@@ -419,10 +428,11 @@ staffRouter.post(
       throw new AppError(result?.error || 'No fue posible registrar la cobranza.', 400);
     }
 
-    await logStaffAction(req, 'FIELD_COLLECTION', 'ubii_payments', paymentId, {
+    await logStaffAction(req, 'FIELD_COLLECTION', 'ubii_installments', installmentId, {
       amount: Number(amount),
       method,
       notes,
+      paymentId: result.paymentId,
     });
 
     const response: ApiResponse = {

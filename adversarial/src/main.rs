@@ -924,9 +924,25 @@ fn attack_notification_idor(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
         None => return,
     };
 
-    db.exec(
-        "INSERT INTO ubii_notifications (profile_id, type, category, title, message, is_read)
+    // ATENCION: la columna real es `body`, NO `message`.
+    //
+    // La version anterior de este test insertaba en `message`, una columna
+    // que no existe en `ubii_notifications`. El INSERT fallaba en silencio
+    // (db.exec devuelve false y el error se ignoraba), la notificacion
+    // nunca se creaba, y el test reportaba BLOQUEADO sin haber medido nada.
+    //
+    // Ademas ahora se verifica el EFECTO en base de datos: que la fila se
+    // haya creado de verdad antes de afirmar que no se filtró.
+    let created = db.exec(
+        "INSERT INTO ubii_notifications (profile_id, type, category, title, body, is_read)
          VALUES (CAST($1 AS text)::uuid, 'security', 'security', 'Secreto', 'Contenido privado de la victima', false)",
+        &[&victim.profile_id.as_str()],
+    );
+
+    let rows_in_db = db.count(
+        "SELECT count(*)::text FROM ubii_notifications
+          WHERE profile_id = CAST($1 AS text)::uuid
+            AND body = 'Contenido privado de la victima'",
         &[&victim.profile_id.as_str()],
     );
 
@@ -946,8 +962,10 @@ fn attack_notification_idor(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
             Outcome::Blocked
         },
         detail: format!(
-            "HTTP {} | contenido ajeno obtenido: {} | {}",
+            "HTTP {} | fila creada en BD: {} | filas con el secreto: {} | contenido ajeno obtenido: {} | {}",
             resp.status,
+            created,
+            rows_in_db,
             leaked,
             resp.error()
         ),
@@ -1753,6 +1771,191 @@ fn print_report(cases: &[Case]) {
 // main
 // =====================================================================
 
+/// B1: el subpago no debe cerrar el prestamo ni regalar la gamificacion.
+///
+/// El ataque: pagar 1.00 de una cuota de 25.00, cuatro veces. Antes del fix,
+/// las cuatro cuotas quedaban 'paid', el prestamo 'paid' con 96 USD de saldo
+/// y el cliente se llevaba +100 puntos, racha 4 y un credito completado.
+fn attack_partial_payment(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
+    let borrower = match create_actor(http, db, "par", "approved") {
+        Some(a) => a,
+        None => return,
+    };
+
+    let (loan_id, inst_id, amount) = match seed_loan(db, &borrower.profile_id, 100.0) {
+        Some(x) => x,
+        None => return,
+    };
+
+    // El seed crea una cuota unica de 100. La rebajamos a 25 para que el
+    // subpago sea representativo de un cronograma real.
+    db.exec(
+        "UPDATE ubii_installments SET amount = 25, amount_due = 25 WHERE id = CAST($1 AS text)::uuid",
+        &[&inst_id.as_str()],
+    );
+
+    let mut paid = 0;
+    let mut detail;
+
+    // Reportar y aprobar un pago de 1.00 (subpago).
+    let report = http.post(
+        "/payments/report",
+        Some(&borrower.access_token),
+        json!({
+            "loanId": loan_id,
+            "installmentId": inst_id,
+            "referenceNumber": format!("PAR{}", &rand_suffix()[..7]),
+            "bankOrigin": "Banesco",
+            "amount": 1.00,
+        }),
+    );
+
+    let payment_id = db.text(
+        "SELECT id::text FROM ubii_payments WHERE loan_id = CAST($1 AS text)::uuid ORDER BY created_at DESC LIMIT 1",
+        &[&loan_id.as_str()],
+    );
+
+    if payment_id.is_empty() {
+        detail = format!("HTTP {} al reportar | no se creo el pago", report.status);
+        cases.push(Case {
+            id: "PAY-09",
+            title: "subpago: un pago parcial liquida el prestamo y regala puntos",
+            severity: "CRITICA",
+            outcome: Outcome::Skipped,
+            detail,
+        });
+        return;
+    }
+
+    // La mesa de control aprueba el comprobante parcial.
+    let staff = match create_actor(http, db, "pst", "approved") {
+        Some(a) => a,
+        None => return,
+    };
+    if !make_staff(db, &staff, "supervisor") {
+        return;
+    }
+
+    let approve = http.post(
+        "/admin/payments/approve",
+        Some(&staff.access_token),
+        json!({ "paymentId": payment_id }),
+    );
+
+    paid += 1;
+
+    // Estado tras el subpago.
+    let inst_status = db.text(
+        "SELECT status FROM ubii_installments WHERE id = CAST($1 AS text)::uuid",
+        &[&inst_id.as_str()],
+    );
+    let amount_due = db
+        .query_one(
+            "SELECT amount_due::text AS due FROM ubii_installments WHERE id = CAST($1 AS text)::uuid",
+            &[&inst_id.as_str()],
+        )
+        .and_then(|v| v.get("due").and_then(|d| d.as_f64()))
+        .unwrap_or(-1.0);
+    let score = db
+        .query_one(
+            "SELECT credit_score::text AS score, payment_streak::text AS streak FROM ubii_credit_lines WHERE profile_id = CAST($1 AS text)::uuid",
+            &[&borrower.profile_id.as_str()],
+        );
+    let score_v = score
+        .as_ref()
+        .and_then(|v| v.get("score").and_then(|s| s.as_f64()))
+        .unwrap_or(-1.0);
+    let streak_v = score
+        .as_ref()
+        .and_then(|v| v.get("streak").and_then(|s| s.as_f64()))
+        .unwrap_or(-1.0);
+
+    // La cuota NO debe quedar 'paid', debe conservar el saldo pendiente,
+    // y el score NO debe haber subido.
+    let exploited = inst_status == "paid" || amount_due <= 0.0 || score_v > 350.0 || streak_v > 0.0;
+
+    detail = format!(
+        "reporte HTTP {} | aprobacion HTTP {} | cuota estado={} (esperado: no paid) | saldo pendiente={} (esperado: 24.00) | score={} (esperado 350) | racha={} (esperado 0)",
+        report.status, approve.status, inst_status, amount_due, score_v, streak_v
+    );
+
+    cases.push(Case {
+        id: "PAY-09",
+        title: "subpago: un pago parcial liquida el prestamo y regala puntos",
+        severity: "CRITICA",
+        outcome: if exploited {
+            Outcome::Vulnerable
+        } else {
+            Outcome::Blocked
+        },
+        detail,
+    });
+}
+
+/// B3: la cobranza en campo se registra sobre una CUOTA y crea el pago.
+///
+/// Antes: el frontend mandaba installmentId como paymentId y la RPC buscaba
+/// un pago existente, de modo que la cobranza en campo fallaba siempre.
+fn attack_field_collection(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
+    let staff = match create_actor(http, db, "fcs", "approved") {
+        Some(a) => a,
+        None => return,
+    };
+    if !make_staff(db, &staff, "collector") {
+        return;
+    }
+
+    let borrower = match create_actor(http, db, "fcb", "approved") {
+        Some(a) => a,
+        None => return,
+    };
+
+    let (loan_id, inst_id, amount) = match seed_loan(db, &borrower.profile_id, 50.0) {
+        Some(x) => x,
+        None => return,
+    };
+
+    // El prestamista cobra en campo: manda installmentId (NO paymentId).
+    let resp = http.post(
+        "/staff/collections",
+        Some(&staff.access_token),
+        json!({
+            "installmentId": inst_id,
+            "amount": amount,
+            "method": "efectivo_campo",
+            "notes": "Cobro en visita",
+            "reference": format!("CAMPO{}", &rand_suffix()[..6]),
+        }),
+    );
+
+    // Efecto: se creo un pago con collected_by, y la cuota quedo saldada.
+    let payment_created = db.count(
+        "SELECT count(*)::text FROM ubii_payments WHERE loan_id = CAST($1 AS text)::uuid AND collected_by IS NOT NULL",
+        &[&loan_id.as_str()],
+    );
+    let inst_status = db.text(
+        "SELECT status FROM ubii_installments WHERE id = CAST($1 AS text)::uuid",
+        &[&inst_id.as_str()],
+    );
+
+    let worked = payment_created > 0 && inst_status == "paid";
+
+    cases.push(Case {
+        id: "PAY-10",
+        title: "cobranza en campo: la RPC acepta installmentId y crea el pago",
+        severity: "ALTA",
+        outcome: if worked {
+            Outcome::Blocked
+        } else {
+            Outcome::Vulnerable
+        },
+        detail: format!(
+            "HTTP {} | pagos creados por el prestamista: {} (esperado 1) | cuota estado={} (esperado paid) | {}",
+            resp.status, payment_created, inst_status, resp.error()
+        ),
+    });
+}
+
 fn main() {
     let cfg = Config::from_env();
     let http = Http {
@@ -1794,6 +1997,8 @@ fn main() {
     attack_payment_self_approve(&http, &mut db, &mut cases);
     attack_payment_replay(&http, &mut db, &mut cases);
     attack_p2p_sender_forgery(&http, &mut db, &mut cases);
+    attack_partial_payment(&http, &mut db, &mut cases);
+    attack_field_collection(&http, &mut db, &mut cases);
     attack_notification_idor(&http, &mut db, &mut cases);
     attack_bank_account_idor(&http, &mut db, &mut cases);
 

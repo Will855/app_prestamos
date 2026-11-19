@@ -34,6 +34,14 @@ export interface QueuedOperation {
   nextAttemptAt: number;
   /** Estado del ciclo de vida de la operacion. */
   status: 'pending' | 'syncing' | 'failed' | 'synced';
+  /**
+   * (A6) Si el error es reintentable.
+   *
+   * Un 4xx (400, 403, 404, 422) NO se reintenta: la peticion esta mal
+   * formada o no autorizada, y repetirla solo gasta bateria. Queda en estado
+   * 'failed' definitivo para que el usuario decida.
+   */
+  retryable: boolean;
 }
 
 /**
@@ -127,7 +135,10 @@ export function newOperationId(prefix = 'op'): string {
  * eso es lo que hace idempotente la cola ante reintentos del usuario.
  */
 export async function enqueueOperation(
-  op: Omit<QueuedOperation, 'id' | 'attempts' | 'createdAt' | 'nextAttemptAt' | 'status'>
+  op: Omit<
+    QueuedOperation,
+    'id' | 'attempts' | 'createdAt' | 'nextAttemptAt' | 'status' | 'retryable'
+  >
 ): Promise<QueuedOperation> {
   const existing = await db.operations.where('operationId').equals(op.operationId).first();
   if (existing) {
@@ -141,6 +152,10 @@ export async function enqueueOperation(
     createdAt: now,
     nextAttemptAt: now,
     status: 'pending',
+    // Por defecto se considera reintentable: el error de red (sin
+    // conexion) si lo es. Si el servidor responde 4xx, markFailed lo
+    // marcara como no reintentable.
+    retryable: true,
   };
 
   const id = await db.operations.add(record);
@@ -158,7 +173,17 @@ export async function getPendingOperations(): Promise<QueuedOperation[]> {
     .toArray();
 
   return all
-    .filter((op) => op.status === 'failed' ? op.attempts < MAX_ATTEMPTS : op.nextAttemptAt <= now)
+    .filter((op) => {
+      // (A6) Un error NO reintentable queda fuera de la cola para siempre.
+      // Antes, un 403 se reintentaba 5 veces con backoff.
+      if (!op.retryable) return false;
+
+      if (op.status === 'failed') {
+        return op.attempts < MAX_ATTEMPTS;
+      }
+
+      return op.nextAttemptAt <= now;
+    })
     .sort((a, b) => a.createdAt - b.createdAt);
 }
 
@@ -192,6 +217,8 @@ export async function markFailed(
     ...op,
     attempts,
     lastError: error,
+    // (A6) Se recuerda si el error admite reintento.
+    retryable,
     status: retryable && !exhausted ? 'pending' : 'failed',
     nextAttemptAt: Date.now() + computeBackoffMs(attempts),
   };
@@ -240,4 +267,22 @@ export async function clearLocalData(): Promise<void> {
     db.borrowerDetails.clear(),
     db.meta.clear(),
   ]);
+
+  // (A4) Tambien se vacia la cache del service worker.
+  //
+  // El SW ya no cachea rutas privadas, pero puede haber respuestas vieja
+  // guardadas por versiones anteriores del service worker. Sin limpiar
+  // esas entradas, un usuario podria ver datos del anterior.
+  if (typeof caches !== 'undefined') {
+    try {
+      const keys = await caches.keys();
+      await Promise.all(
+        keys
+          .filter((key) => key.includes('-data'))
+          .map((key) => caches.delete(key))
+      );
+    } catch (err) {
+      console.warn('[localDb] No se pudo limpiar la cache del service worker:', err);
+    }
+  }
 }

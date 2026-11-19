@@ -2,9 +2,12 @@ import { Router, Request, Response } from 'express';
 import { notificationService } from '../services/notificationService.js';
 import { validateBody, validateParams } from '../middlewares/validateRequest.js';
 import { asyncHandler } from '../middlewares/errorHandler.js';
+import { requireAuth, requireProfileId } from '../middlewares/auth.js';
 import { ApiResponse, NotificationDto } from '../types/index.js';
 
 export const notificationRouter = Router();
+
+notificationRouter.use(requireAuth);
 
 /**
  * GET /api/notifications/:profileId
@@ -14,10 +17,26 @@ notificationRouter.get(
   '/:profileId',
   validateParams(['profileId']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
-    const profileId = String(req.params.profileId);
+    const requested = String(req.params.profileId);
     const category = req.query.category ? String(req.query.category) : undefined;
 
-    const result = await notificationService.getNotifications(profileId, category);
+    // ------------------------------------------------------------------
+    // Propiedad del perfil (B2).
+    //
+    // Las notificaciones contienen datos privados del usuario (estados de
+    // pago, KYC, avisos de seguridad). Sin esta comprobacion, cualquier
+    // autenticado puede leer el bandeja de otro con solo conocer su UUID.
+    // ------------------------------------------------------------------
+    const actorProfileId = requireProfileId(req);
+    if (requested !== actorProfileId) {
+      res.status(403).json({
+        success: false,
+        error: 'No tiene permisos para consultar las notificaciones de otro usuario.',
+      });
+      return;
+    }
+
+    const result = await notificationService.getNotifications(actorProfileId, category);
 
     const response: ApiResponse = {
       success: true,
@@ -38,10 +57,14 @@ notificationRouter.post(
   '/send',
   validateBody<NotificationDto>(['profileId', 'title', 'message']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
-    const { profileId, title, message, category, type, actionUrl, metadata } = req.body;
+    const { title, message, category, type, actionUrl, metadata } = req.body;
+
+    // Una notificacion se emite a nombre del propio actor: no se puede
+    // insertar avisos en la bandeja de otro usuario.
+    const profileId = requireProfileId(req);
 
     const notif = await notificationService.createNotification({
-      profileId: String(profileId),
+      profileId,
       title: String(title),
       message: String(message),
       category,
@@ -69,9 +92,11 @@ notificationRouter.patch(
   validateParams(['id']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const id = String(req.params.id);
-    const profileId = req.body.profileId ? String(req.body.profileId) : undefined;
+    const actorProfileId = requireProfileId(req);
 
-    const notif = await notificationService.markAsRead(id, profileId);
+    // El service valida que la notificacion pertenezca al perfil, pero se
+    // le pasa el id del actor para que no pueda marcar ajenas.
+    const notif = await notificationService.markAsRead(id, actorProfileId);
 
     const response: ApiResponse = {
       success: true,
@@ -91,9 +116,9 @@ notificationRouter.post(
   '/mark-all-read',
   validateBody(['profileId']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
-    const { profileId } = req.body;
+    const profileId = requireProfileId(req);
 
-    const result = await notificationService.markAllAsRead(String(profileId));
+    const result = await notificationService.markAllAsRead(profileId);
 
     const response: ApiResponse = {
       success: true,
@@ -118,9 +143,10 @@ notificationRouter.post(
     return null;
   }),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
-    const { profileId, subscription } = req.body;
+    const { subscription } = req.body;
+    const profileId = requireProfileId(req);
 
-    const result = await notificationService.registerPushSubscription(String(profileId), subscription);
+    const result = await notificationService.registerPushSubscription(profileId, subscription);
 
     const response: ApiResponse = {
       ...result,

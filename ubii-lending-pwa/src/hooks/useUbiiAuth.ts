@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import { UserCreditProfile, Transaction } from '../types';
 import { authService, UserDashboardData } from '../services/authService';
 import { supabase, isSupabaseConfigured } from '../services/supabaseClient';
+import { clearLocalData } from '../services/localDb';
 
 const INITIAL_USER: UserCreditProfile = {
   name: 'Carlos Mendoza',
@@ -195,12 +196,25 @@ export function useUbiiAuth({
   }, []);
 
   // Handler: Logout
+  //
+  // (A4/B5) Se limpia la cache local ANTES de cerrar sesion.
+  //
+  // Sin esto, la cola offline, la instantanea de cartera y las
+  // notificaciones del usuario quedan en el dispositivo: la siguiente
+  // persona que abra la app en el mismo telefono las veria.
   const handleLogout = useCallback(async () => {
+    try {
+      await clearLocalData();
+    } catch (e) {
+      console.warn('No se pudo limpiar la cache local:', e);
+    }
+
     try {
       await authService.logout();
     } catch (e) {
       console.warn('Logout error:', e);
     }
+
     setIsAuthenticated(false);
     setIsDemoMode(false);
     callbacksRef.current.onLogout?.();

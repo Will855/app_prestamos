@@ -195,7 +195,26 @@ export const loanService = {
       disbursementPhone: row.disbursement_phone,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
-      installments: instRes.rows,
+      // (B4) Las cuotas se mapean al contrato camelCase que consume el
+      // frontend. Antes se devolvian las filas crudas de Postgres
+      // (installment_number, total_installments, due_date...) y el PWA
+      // leia inst.number / inst.totalInstallments / inst.dueDate, que
+      // eran undefined y se renderizaban como "Cuota #undefined".
+      installments: instRes.rows.map((r: any) => ({
+        id: r.id,
+        loanId: r.loan_id,
+        // El frontend lee `number`; el backend tambien expone
+        // installmentNumber para el contrato de la API.
+        number: r.installment_number,
+        installmentNumber: r.installment_number,
+        totalInstallments: r.total_installments,
+        dueDate: r.due_date,
+        amount: Number(r.amount),
+        amountPaid: Number(r.amount_paid),
+        amountDue: r.amount_due !== undefined ? Number(r.amount_due) : undefined,
+        status: r.status,
+        paidAt: r.paid_at,
+      })),
     };
   },
 

@@ -68,9 +68,9 @@ export function StaffCollectionModal({
 
     setIsSubmitting(true);
     try {
-      // El paymentId lo genera el backend al registrar el pago; para el
-      // camino offline usamos una clave propia y la reconciliamos por
-      // referencia + installment.
+      // La cobranza se registra sobre la CUOTA (installmentId): el backend
+      // crea el pago a partir de la cuota. El operationId es la clave de
+      // idempotencia del envio, para que reintentar no cobre dos veces.
       const operationId = newOperationId('col');
 
       if (!navigator.onLine) {
@@ -79,7 +79,7 @@ export function StaffCollectionModal({
           '/staff/collections',
           'POST',
           {
-            paymentId: installmentId,
+            installmentId,
             amount: value,
             method,
             notes: notes || null,
@@ -100,7 +100,7 @@ export function StaffCollectionModal({
         '/staff/collections',
         'POST',
         {
-          paymentId: installmentId,
+          installmentId,
           amount: value,
           method,
           notes: notes || null,
