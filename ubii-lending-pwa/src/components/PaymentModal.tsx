@@ -32,11 +32,25 @@ export const VENEZUELAN_BANKS = [
   { code: '0156', name: '100% Banco' },
 ];
 
+/**
+ * Destino de cobro configurado para la plataforma.
+ * Lo sirve el backend: el cliente NUNCA inventa sus datos bancarios.
+ */
+export interface PaymentDestination {
+  bankName: string;
+  bankCode?: string;
+  phone?: string;
+  accountNumber?: string;
+  rif?: string;
+  conceptPrefix?: string;
+}
+
 interface PaymentModalProps {
   isOpen: boolean;
   onClose: () => void;
   installment: Installment | null;
   bcvRate?: number;
+  paymentDestination?: PaymentDestination | null;
   onConfirmPayment: (
     referenceNumber: string,
     method?: string,
@@ -52,6 +66,8 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
   onClose,
   installment,
   bcvRate = 896.12,
+
+  paymentDestination = null,
   onConfirmPayment,
   onOpenBinancePay,
 }) => {
@@ -68,13 +84,26 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Bank payment destination
+  // Destino de cobro REAL.
+  //
+  // Antes este objeto traia datos INVENTADOS: un telefono y un RIF que no
+  // pertenecen a Ubii. El cliente copiaba ese numero, transferia a una
+  // cuenta ajena (o a ninguna) y su pago nunca se conciliaba.
+  //
+  // Ahora el destino lo sirve el backend (configuracion real). Si no hay
+  // destino configurado, el flujo se bloquea en vez de mostrar un numero
+  // falso.
   const paymentDetails = {
-    bank: 'Banesco (0134)',
-    phone: '0414-1234567',
-    rif: 'J-50182940-1',
+    bank: paymentDestination?.bankName || '',
+    phone: paymentDestination?.phone || '',
+    account: paymentDestination?.accountNumber || '',
+    rif: paymentDestination?.rif || '',
     concept: `Cuota #${installment.number}`,
   };
+
+  const hasDestination = Boolean(
+    paymentDestination && (paymentDestination.phone || paymentDestination.accountNumber)
+  );
 
   const amountVES = installment.amount * bcvRate;
   const isAlreadyUnderReview = installment.status === 'pending_review';

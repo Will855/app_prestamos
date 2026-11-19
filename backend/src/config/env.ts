@@ -32,9 +32,14 @@ export const config = {
     from: process.env.EMAIL_FROM || 'Ubii Lending <notificaciones@ubii.dev>',
   },
   binance: {
-    apiKey: process.env.BINANCE_PAY_API_KEY || 'ubii_binance_key_demo',
-    secretKey: process.env.BINANCE_PAY_SECRET_KEY || 'ubii_binance_secret_key_demo_2026',
-    merchantId: process.env.BINANCE_MERCHANT_ID || 'UBII_LENDING_MERCHANT',
+    apiKey: process.env.BINANCE_PAY_API_KEY || '',
+    secretKey: process.env.BINANCE_PAY_SECRET_KEY || '',
+    merchantId: process.env.BINANCE_PAY_MERCHANT_ID || '',
+    // La pasarela solo se activa de forma explicita: sin credenciales
+    // validas el modulo responde 503 en vez de simular un cobro.
+    enabled: (process.env.BINANCE_PAY_ENABLED || 'false').toLowerCase() === 'true',
+    // URL a la que Binance devuelve al usuario tras el pago.
+    returnUrl: process.env.BINANCE_PAY_RETURN_URL || '',
   },
   bcv: {
     fallbackRate: parseFloat(process.env.BCV_FALLBACK_RATE || '45.85'),

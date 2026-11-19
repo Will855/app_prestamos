@@ -47,6 +47,9 @@ adminPaymentRouter.post(
 
     const result = await paymentService.approvePayment({
       ...req.body,
+      // El revisor es el personal autenticado: atribuir la conciliacion a
+      // un id所做的 del body permitiria falsear la auditoria.
+      reviewerId: req.actor!.authUserId,
       ipAddress,
       userAgent,
     });
@@ -75,6 +78,7 @@ adminPaymentRouter.post(
 
     const result = await paymentService.rejectPayment({
       ...req.body,
+      reviewerId: req.actor!.authUserId,
       ipAddress,
       userAgent,
     });

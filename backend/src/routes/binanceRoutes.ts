@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express';
 import { binanceService } from '../services/binanceService.js';
 import { validateBody } from '../middlewares/validateRequest.js';
 import { asyncHandler } from '../middlewares/errorHandler.js';
-import { requireAuth } from '../middlewares/auth.js';
+import { requireAuth, requireProfileId } from '../middlewares/auth.js';
 import { CreateBinanceOrderDto, BinancePayoutDto, ApiResponse } from '../types/index.js';
 
 export const binanceRouter = Router();
@@ -33,7 +33,11 @@ binanceRouter.post(
     return null;
   }),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
-    const { amount, currency = 'USDT', orderId, description, profileId, loanId, installmentId } = req.body;
+    const { amount, currency = 'USDT', orderId, description, loanId, installmentId } = req.body;
+
+    // El profileId SIEMPRE es el del actor autenticado: el cliente no
+    // puede abrir una orden de cobro a nombre de otra persona.
+    const profileId = requireProfileId(req);
 
     const order = await binanceService.createOrder({
       amount: Number(amount),
@@ -46,8 +50,9 @@ binanceRouter.post(
     });
 
     const response: ApiResponse = {
-      ...order,
+      success: true,
       data: order,
+      ...order,
     };
 
     res.json(response);
@@ -116,10 +121,51 @@ binanceRouter.get(
     const orderId = String(req.params.orderId);
     const order = await binanceService.getOrderStatus(orderId);
 
+    // La orden pertenece al actor autenticado.
+    const actorProfileId = requireProfileId(req);
+    if (order.profileId && order.profileId !== actorProfileId) {
+      res.status(403).json({
+        success: false,
+        error: 'No tiene permisos para consultar esta orden.',
+      });
+      return;
+    }
+
     const response: ApiResponse = {
       success: true,
       data: order,
       ...order,
+    };
+
+    res.json(response);
+  })
+);
+
+/**
+ * GET /api/binance/status
+ * Estado de la pasarela: si esta habilitada y por que no.
+ *
+ * La PWA lo consulta para ofrecer o esconder la opcion de pago con
+ * Binance, en lugar de fallar en el ultimo momento.
+ */
+binanceRouter.get(
+  '/status',
+  asyncHandler(async (_req: Request, res: Response): Promise<void> => {
+    const configured = binanceService.isConfigured();
+
+    const response: ApiResponse = {
+      success: true,
+      data: {
+        enabled: configured,
+        provider: 'binance_pay',
+        supportedCurrencies: ['USDT', 'USDC'],
+        reason: configured
+          ? null
+          : 'La pasarela Binance Pay no esta habilitada en esta instalacion. Use pago movil o transferencia bancaria.',
+        // Los pagos en divisas llevan IGTF del 3%: el cliente debe saberlo
+        // antes de elegir el metodo.
+        igtfApplies: true,
+      },
     };
 
     res.json(response);
@@ -150,8 +196,13 @@ binanceRouter.post(
     return null;
   }),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
-    const { profileId, recipientType = 'UID', recipientValue, amount, note } = req.body;
+    const { recipientType = 'UID', recipientValue, amount, note } = req.body;
 
+    // El perfil es el del actor: nadie retira desde la cartera de otro.
+    const profileId = requireProfileId(req);
+
+    // createPayout lanza AppError (501) mientras la integracion de payout
+    // no este habilitada: no hay una respuesta de exito posible.
     const payout = await binanceService.createPayout({
       profileId,
       recipientType,
@@ -161,7 +212,7 @@ binanceRouter.post(
     });
 
     const response: ApiResponse = {
-      ...payout,
+      success: true,
       data: payout,
     };
 

@@ -37,7 +37,12 @@ adminKycRouter.post(
   '/approve',
   validateBody<ApproveKycDto>(['profileId']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
-    const { profileId, notes, reviewerId, riskScore } = req.body;
+    const { profileId, notes, riskScore } = req.body;
+
+    // El revisor es SIEMPRE el personal autenticado. Aceptarlo del body
+    // permitiria falsificar la bitacora de auditoria (atribuir la
+    // aprobacion a un tercero).
+    const reviewerId = req.actor!.authUserId;
     const ipAddress = (req.headers['x-forwarded-for'] as string) || req.ip || req.socket.remoteAddress;
     const userAgent = req.headers['user-agent'] || 'Ubii Admin Back-Office';
 
@@ -69,7 +74,10 @@ adminKycRouter.post(
   '/reject',
   validateBody<RejectKycDto>(['profileId']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
-    const { profileId, reason, reviewerId } = req.body;
+    const { profileId, reason } = req.body;
+
+    // Mismo criterio: el revisor es el actor autenticado, no el body.
+    const reviewerId = req.actor!.authUserId;
     const ipAddress = (req.headers['x-forwarded-for'] as string) || req.ip || req.socket.remoteAddress;
     const userAgent = req.headers['user-agent'] || 'Ubii Admin Back-Office';
 

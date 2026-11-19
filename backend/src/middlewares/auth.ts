@@ -60,11 +60,22 @@ async function verifyAccessToken(token: string): Promise<SupabaseClaims> {
       }
       return decoded;
     } catch (err: any) {
-      throw new AppError(`Token de sesion invalido o expirado: ${err.message}`, 401);
+      // GoTrue puede firmar con ES256 (clave EC publica en GOTRUE_JWT_KEYS)
+      // en vez de HS256 con el secret compartido. En ese caso el token NO es
+      // invalido: solo cambio el algoritmo de verificacion.
+      //
+      // Si el fallo es de ALGORITMO, se cae a la introspeccion contra
+      // GoTrue, que valida la firma con la clave publica del servidor de
+      // auth. Cualquier otro error (firma invalida, expirado) se rechaza
+      // de inmediato.
+      if (!/invalid algorithm/i.test(err?.message || '')) {
+        throw new AppError(`Token de sesion invalido o expirado: ${err.message}`, 401);
+      }
     }
   }
 
   // Fallback: introspeccion contra GoTrue.
+  // Necesaria cuando GoTrue firma con ES256/RS256 en lugar de HS256.
   try {
     const res = await fetch(`${config.supabase.url}/auth/v1/user`, {
       method: 'GET',

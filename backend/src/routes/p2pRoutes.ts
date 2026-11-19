@@ -1,10 +1,13 @@
 import { Router, Request, Response } from 'express';
 import { p2pService } from '../services/p2pService.js';
 import { validateBody } from '../middlewares/validateRequest.js';
+import { requireAuth, requireProfileId } from '../middlewares/auth.js';
 import { asyncHandler } from '../middlewares/errorHandler.js';
 import { ApiResponse, P2PLookupDto, P2PTransferDto, RecipientProfile, P2PTransferResult } from '../types/index.js';
 
 export const p2pRouter = Router();
+
+p2pRouter.use(requireAuth);
 
 /**
  * POST /api/p2p/lookup-recipient
@@ -55,6 +58,23 @@ p2pRouter.post(
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const { senderProfileId, recipientProfileId, recipientIdentifier, amountUSD, note } = req.body;
 
+    // ------------------------------------------------------------------
+    // El emisor es SIEMPRE el actor autenticado (PAY-06).
+    //
+    // Aceptar el emisor del body permitiria mover saldo desde la linea de
+    // credito de otra persona: el atacante no necesita saldo propio, solo
+    // conocer el UUID del perfil de la victima.
+    // ------------------------------------------------------------------
+    const actorProfileId = requireProfileId(req);
+
+    if (senderProfileId && senderProfileId !== actorProfileId) {
+      res.status(403).json({
+        success: false,
+        error: 'No tiene permisos para transferir desde el perfil de otro usuario.',
+      });
+      return;
+    }
+
     const idempotencyKey =
       req.body.idempotencyKey ||
       (req.headers['idempotency-key'] as string) ||
@@ -63,7 +83,7 @@ p2pRouter.post(
     const targetRecipient = recipientProfileId || recipientIdentifier;
 
     const result: P2PTransferResult = await p2pService.transferFunds(
-      senderProfileId,
+      actorProfileId,
       targetRecipient,
       Number(amountUSD),
       note,
