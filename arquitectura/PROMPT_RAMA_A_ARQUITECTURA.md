@@ -364,3 +364,70 @@ Además: `npm run build` de la PWA y `tsc --noEmit` del backend.
 - [ ] A8 — Rate limiting
 - [ ] A9 — Anti-replay de nonce en el webhook de Binance
 - [ ] CI ejecutando la batería adversarial en cada push
+---
+
+## HALLAZGO CRITICO AGREGADO (2026-11-20) — A10
+
+> **Este hallazgo se discovered DESPUES de escribir este prompt, durante la
+> Rama B. Es el mas grave de todos los de seguridad y DEBE resolverse antes
+> de desplegar.**
+
+### A10 — La identidad del caller en las RPC nunca se resolvio ⛔ CRITICA
+
+**Problema.** Las 6 RPC de Ubii que validan pertenencia usaban:
+
+```sql
+v_caller := NULLIF(current_setting('request.jwt.claim.sub', TRUE), '')::uuid;
+```
+
+**PostgREST v12+ (el que usa Supabase) ya NO expone cada claim como un GUC
+individual.** Expone el JWT completo como JSON en `request.jwt.claims`. El GUC
+`request.jwt.claim.sub` **no existe**.
+
+Probe empirico (con token de sesion valido):
+
+```
+claims    = {"sub":"344554f9-...","role":"authenticated","email":"..."}
+claim_sub = null
+```
+
+Por tanto `current_setting(...)` devolvia **siempre NULL**, y la comprobacion
+`IF v_caller IS NOT NULL THEN ... END IF` **nunca se ejecutaba**. Todas las
+guardas de propiedad estaban anuladas desde que se escribieron, sin que nada
+lo indicara.
+
+**Impacto medido (KYC-05).** Un prestatario enviaba KYC (fotos) sobre el
+perfil de **otra persona**:
+
+```
+POST /rest/v1/rpc/submit_ubii_kyc   ->  HTTP 200
+"Recaudos recibidos. La mesa de control revisara su identidad."
+
+-> victima: kyc_status = 'pending_review'
+-> victima: linea de credito SUSPENDIDA
+```
+
+El atacante podia **bloquear la linea de credito** de cualquier cliente cuyo
+UUID conociera. Y la mesa de control (aprobar/rechazar KYC) era operable por
+el propio prestatario.
+
+**Tarea.** Ya aplicada en `backend/scripts/migration_jwt_caller_identity.sql`:
+
+1. Crear `public.ubii_caller_id()` que lee `request.jwt.claims` (JSON,
+   PostgREST v12+) y, como respaldo, `request.jwt.claim.sub` (v11).
+2. Re-declarar las 6 RPC con **firma explicita** usando el helper.
+
+> **Trampa tecnica:** `pg_proc.prosrc` solo guarda el *cuerpo* de la funcion,
+> no su declaracion. Un `CREATE OR REPLACE` armado sobre `prosrc` falla con
+> `cannot change name of input parameter "p_profile_id"`. Hay que re-declarar
+> la firma completa de cada RPC.
+
+3. **Auditar TODO el codigo** que lea `request.jwt.claim.*`: el patron debe
+   ser `public.ubii_caller_id()`.
+
+4. Anadir el caso `AUTH-13` a la bateria adversarial: verifica que la sesion
+   de un prestatario no opera la mesa de control.
+
+**Criterio de verificacion.** Con token de prestatario:
+- `approve_ubii_kyc` -> `42501`, el KYC sigue `pending_review`.
+- `submit_ubii_kyc` sobre otro perfil -> `42501`, la victima no cambia.

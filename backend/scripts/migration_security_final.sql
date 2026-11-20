@@ -34,6 +34,12 @@
 
 BEGIN;
 
+-- NOTA: la identidad del caller se obtiene con public.ubii_caller_id(),
+-- que lee `request.jwt.claims` (PostgREST v12+). El GUC
+-- `request.jwt.claim.sub` ya no existe en PostgREST v12+, por lo que leerlo
+-- directamente devuelve SIEMPRE NULL y anula la comprobacion.
+-- Ver migration_jwt_caller_identity.sql.
+
 -- ----------------------------------------------------------------------------
 -- 1. FUNCIONES QUE EL BACKEND INVOCA: sin acceso directo desde el navegador
 -- ----------------------------------------------------------------------------
@@ -87,9 +93,7 @@ BEGIN
     -- Identidad de quien llama (claim "sub" del JWT de Supabase).
     -- NULL cuando se invoca desde el backend como rol postgres.
     v_caller := NULLIF(
-        current_setting('request.jwt.claim.sub', TRUE),
-        ''
-    )::uuid;
+        public.ubii_caller_id();
 
     -- Si hay una sesion de navegador, solo puede consultar su propio dashboard.
     IF v_caller IS NOT NULL AND v_caller <> p_auth_user_id THEN
@@ -259,9 +263,7 @@ DECLARE
     v_caller UUID;
 BEGIN
     v_caller := NULLIF(
-        current_setting('request.jwt.claim.sub', TRUE),
-        ''
-    )::uuid;
+        public.ubii_caller_id();
 
     IF v_caller IS NOT NULL THEN
         IF NOT EXISTS (
@@ -360,9 +362,7 @@ DECLARE
     v_caller UUID;
 BEGIN
     v_caller := NULLIF(
-        current_setting('request.jwt.claim.sub', TRUE),
-        ''
-    )::uuid;
+        public.ubii_caller_id();
 
     IF v_caller IS NOT NULL AND v_caller <> p_auth_user_id THEN
         RAISE EXCEPTION

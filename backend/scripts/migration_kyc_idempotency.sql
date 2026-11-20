@@ -26,6 +26,12 @@
 
 BEGIN;
 
+-- NOTA: la identidad del caller se obtiene con public.ubii_caller_id(),
+-- que lee `request.jwt.claims` (PostgREST v12+). El GUC
+-- `request.jwt.claim.sub` ya no existe en PostgREST v12+, por lo que leerlo
+-- directamente devuelve SIEMPRE NULL y anula la comprobacion.
+-- Ver migration_jwt_caller_identity.sql.
+
 -- ----------------------------------------------------------------------------
 -- 1. Idempotencia de la RPC de aprobacion
 -- ----------------------------------------------------------------------------
@@ -79,8 +85,7 @@ BEGIN
     -- desde una sesion anonima, asi que se valida contra auth.uid() y el
     -- perfil del revisor.
     -- ------------------------------------------------------------------
-    IF current_setting('request.jwt.claim.sub', TRUE) IS NOT NULL
-       AND current_setting('request.jwt.claim.sub', TRUE) <> '' THEN
+    IF public.ubii_caller_id() IS NOT NULL THEN
         RAISE EXCEPTION
             'Acceso denegado: la mesa de control opera unicamente a traves del backend autorizado.'
             USING ERRCODE = '42501';
@@ -216,8 +221,7 @@ BEGIN
     v_old_kyc_status := v_profile.kyc_status;
 
     -- Misma guarda de ownership que en la aprobacion.
-    IF current_setting('request.jwt.claim.sub', TRUE) IS NOT NULL
-       AND current_setting('request.jwt.claim.sub', TRUE) <> '' THEN
+    IF public.ubii_caller_id() IS NOT NULL THEN
         RAISE EXCEPTION
             'Acceso denegado: la mesa de control opera unicamente a traves del backend autorizado.'
             USING ERRCODE = '42501';

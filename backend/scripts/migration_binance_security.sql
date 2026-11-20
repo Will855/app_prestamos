@@ -29,6 +29,12 @@
 
 BEGIN;
 
+-- NOTA: la identidad del caller se obtiene con public.ubii_caller_id(),
+-- que lee `request.jwt.claims` (PostgREST v12+). El GUC
+-- `request.jwt.claim.sub` ya no existe en PostgREST v12+, por lo que leerlo
+-- directamente devuelve SIEMPRE NULL y anula la comprobacion.
+-- Ver migration_jwt_caller_identity.sql.
+
 -- ----------------------------------------------------------------------------
 -- 1. ESQUEMA: columnas de desglose IGTF y expiracion
 -- ----------------------------------------------------------------------------
@@ -110,7 +116,7 @@ BEGIN
 
     -- Si hay sesion de navegador, la orden solo puede ser del propio actor.
     -- Sin sesion, solo el backend (service_role / postgres) puede invocarla.
-    v_caller := NULLIF(current_setting('request.jwt.claim.sub', TRUE), '')::uuid;
+    v_caller := NULLIF(public.ubii_caller_id();
 
     IF v_caller IS NOT NULL THEN
         IF NOT EXISTS (

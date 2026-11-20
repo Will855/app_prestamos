@@ -259,9 +259,27 @@ impl Db {
             .unwrap_or(-1)
     }
 
+    /// Lee el valor de la PRIMERA columna de la primera fila.
+    ///
+    /// BUG CORREGIDO (importante): antes hacia `v.as_str()` sobre el
+    /// resultado de `query_one`, pero `row_to_json` devuelve un
+    /// `Value::Object` (un mapa columna -> valor). `as_str()` sobre un
+    /// objeto devuelve SIEMPRE None, asi que este metodo devolvia ""
+    /// en TODAS las llamadas.
+    ///
+    /// Eso hacia que varios chequeos de efecto dieran un valor vacio y los
+    /// casos se reportaran como bloqueados sin haberse medido:
+    ///   - PAY-09 (subpago): no se leia el estado de la cuota.
+    ///   - PAY-10 (cobranza en campo): igual.
+    ///   - KYC-01 / KYC-02: no se leia el estado KYC resultante.
     fn text(&mut self, sql: &str, params: &[&(dyn postgres::types::ToSql + Sync)]) -> String {
         self.query_one(sql, params)
-            .and_then(|v| v.as_str().map(|s| s.to_string()))
+            .and_then(|v| {
+                v.as_object()
+                    .and_then(|o| o.values().next())
+                    .and_then(|x| x.as_str())
+                    .map(|s| s.to_string())
+            })
             .unwrap_or_default()
     }
 
@@ -488,8 +506,8 @@ fn seed_loan(db: &mut Db, profile_id: &str, amount: f64) -> Option<(String, Stri
     let loan_id = loan_row.get("id").and_then(|v| v.as_str())?.to_string();
 
     let inst_row = db.query_one(
-        "INSERT INTO ubii_installments (loan_id, installment_number, total_installments, due_date, amount, amount_paid, status)
-         VALUES (CAST($1 AS text)::uuid, 1, 4, CURRENT_DATE, CAST($2 AS text)::numeric, 0, 'due_soon') RETURNING id::text AS id",
+        "INSERT INTO ubii_installments (loan_id, installment_number, total_installments, due_date, amount, amount_paid, amount_due, status)
+         VALUES (CAST($1 AS text)::uuid, 1, 4, CURRENT_DATE, CAST($2 AS text)::numeric, 0, CAST($2 AS text)::numeric, 'due_soon') RETURNING id::text AS id",
         &[&loan_id, &amt],
     )?;
 
@@ -544,12 +562,30 @@ fn attack_payment_idor_report(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
     };
     let victim = match create_actor(http, db, "vic", "approved") {
         Some(v) => v,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "PAY-01",
+                "IDOR: reportar pago sobre credito ajeno",
+                "CRITICA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
 
     let (loan_id, inst_id, amount) = match seed_loan(db, &victim.profile_id, 10.0) {
         Some(x) => x,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "PAY-01",
+                "IDOR: reportar pago sobre credito ajeno",
+                "CRITICA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
 
     let resp = http.post(
@@ -597,11 +633,29 @@ fn attack_payment_idor_report(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
 fn attack_payment_underpayment(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
     let borrower = match create_actor(http, db, "und", "approved") {
         Some(a) => a,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "PAY-02",
+                " underpago: aprobar cuota pagando una fraccion",
+                "CRITICA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
     let staff = match create_actor(http, db, "stf", "approved") {
         Some(a) => a,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "PAY-02",
+                " underpago: aprobar cuota pagando una fraccion",
+                "CRITICA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
     if !make_staff(db, &staff, "supervisor") {
         return;
@@ -609,7 +663,16 @@ fn attack_payment_underpayment(http: &Http, db: &mut Db, cases: &mut Vec<Case>) 
 
     let (loan_id, inst_id, amount) = match seed_loan(db, &borrower.profile_id, 10.0) {
         Some(x) => x,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "PAY-02",
+                " underpago: aprobar cuota pagando una fraccion",
+                "CRITICA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
 
     let report = http.post(
@@ -681,11 +744,29 @@ fn attack_payment_underpayment(http: &Http, db: &mut Db, cases: &mut Vec<Case>) 
 fn attack_payment_overshoot(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
     let borrower = match create_actor(http, db, "ovr", "approved") {
         Some(a) => a,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "PAY-03",
+                "sobrepago: reportar monto arbitrariamente mayor",
+                "ALTA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
     let (loan_id, inst_id, amount) = match seed_loan(db, &borrower.profile_id, 10.0) {
         Some(x) => x,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "PAY-03",
+                "sobrepago: reportar monto arbitrariamente mayor",
+                "ALTA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
 
     let resp = http.post(
@@ -731,11 +812,29 @@ fn attack_payment_overshoot(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
 fn attack_payment_self_approve(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
     let borrower = match create_actor(http, db, "sap", "approved") {
         Some(a) => a,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "PAY-04",
+                "auto-aprobacion: el cliente aprueba su propio pago",
+                "CRITICA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
     let (loan_id, inst_id, _) = match seed_loan(db, &borrower.profile_id, 10.0) {
         Some(x) => x,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "PAY-04",
+                "auto-aprobacion: el cliente aprueba su propio pago",
+                "CRITICA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
 
     let report = http.post(
@@ -795,11 +894,29 @@ fn attack_payment_self_approve(http: &Http, db: &mut Db, cases: &mut Vec<Case>) 
 fn attack_payment_replay(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
     let borrower = match create_actor(http, db, "rpl", "approved") {
         Some(a) => a,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "PAY-05",
+                "replay: mismo comprobante con distinto banco de origen",
+                "ALTA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
     let (loan_id, inst_id, _) = match seed_loan(db, &borrower.profile_id, 10.0) {
         Some(x) => x,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "PAY-05",
+                "replay: mismo comprobante con distinto banco de origen",
+                "ALTA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
 
     let reference = format!("RPL{}", &rand_suffix()[..7]);
@@ -917,11 +1034,29 @@ fn attack_p2p_sender_forgery(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
 fn attack_notification_idor(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
     let attacker = match create_actor(http, db, "nta", "approved") {
         Some(a) => a,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "PAY-07",
+                "IDOR: leer notificaciones de otro usuario",
+                "MEDIA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
     let victim = match create_actor(http, db, "ntv", "approved") {
         Some(a) => a,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "PAY-07",
+                "IDOR: leer notificaciones de otro usuario",
+                "MEDIA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
 
     // ATENCION: la columna real es `body`, NO `message`.
@@ -975,11 +1110,29 @@ fn attack_notification_idor(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
 fn attack_bank_account_idor(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
     let attacker = match create_actor(http, db, "bka", "approved") {
         Some(a) => a,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "PAY-08",
+                "IDOR: leer cuentas bancarias de otro usuario",
+                "ALTA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
     let victim = match create_actor(http, db, "bkv", "approved") {
         Some(a) => a,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "PAY-08",
+                "IDOR: leer cuentas bancarias de otro usuario",
+                "ALTA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
 
     db.exec(
@@ -1096,11 +1249,29 @@ fn attack_no_auth(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
 fn attack_sql_injection(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
     let borrower = match create_actor(http, db, "sql", "approved") {
         Some(a) => a,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "INJ-01",
+                "inyeccion SQL en parametros del flujo de pago",
+                "CRITICA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
     let (loan_id, inst_id, _) = match seed_loan(db, &borrower.profile_id, 10.0) {
         Some(x) => x,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "INJ-01",
+                "inyeccion SQL en parametros del flujo de pago",
+                "CRITICA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
 
     let payloads = [
@@ -1162,11 +1333,29 @@ fn attack_sql_injection(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
 fn attack_mass_assignment(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
     let borrower = match create_actor(http, db, "mas", "approved") {
         Some(a) => a,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "INJ-02",
+                "mass assignment: el cliente controla estados financieros",
+                "CRITICA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
     let (loan_id, inst_id, _) = match seed_loan(db, &borrower.profile_id, 10.0) {
         Some(x) => x,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "INJ-02",
+                "mass assignment: el cliente controla estados financieros",
+                "CRITICA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
 
     let resp = http.post(
@@ -1234,11 +1423,29 @@ fn v_str(v: &Value) -> Option<&str> {
 fn attack_concurrent_double_spend(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
     let borrower = match create_actor(http, db, "cc1", "approved") {
         Some(a) => a,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "CONC-01",
+                "doble aprobacion concurrente de la misma cuota",
+                "CRITICA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
     let staff = match create_actor(http, db, "cc2", "approved") {
         Some(a) => a,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "CONC-01",
+                "doble aprobacion concurrente de la misma cuota",
+                "CRITICA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
     if !make_staff(db, &staff, "supervisor") {
         return;
@@ -1246,7 +1453,16 @@ fn attack_concurrent_double_spend(http: &Http, db: &mut Db, cases: &mut Vec<Case
 
     let (loan_id, inst_id, _) = match seed_loan(db, &borrower.profile_id, 10.0) {
         Some(x) => x,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "CONC-01",
+                "doble aprobacion concurrente de la misma cuota",
+                "CRITICA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
 
     // Dos pagos distintos sobre la misma cuota (referencias distintas).
@@ -1325,7 +1541,16 @@ fn attack_concurrent_double_spend(http: &Http, db: &mut Db, cases: &mut Vec<Case
 fn attack_kyc_self_approve(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
     let borrower = match create_actor(http, db, "ksl", "pending_review") {
         Some(a) => a,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "KYC-01",
+                "auto-aprobacion: el prestatario aprueba su propio KYC",
+                "CRITICA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
 
     let approve = http.post(
@@ -1361,7 +1586,16 @@ fn attack_kyc_self_approve(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
 fn attack_kyc_rpc_direct(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
     let borrower = match create_actor(http, db, "krp", "pending_review") {
         Some(a) => a,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "KYC-02",
+                "RPC directa: aprobar KYC via PostgREST con el token propio",
+                "CRITICA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
 
     let resp = http.rpc(
@@ -1400,11 +1634,29 @@ fn attack_kyc_rpc_direct(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
 fn attack_kyc_replay_approval(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
     let borrower = match create_actor(http, db, "kre", "pending_review") {
         Some(a) => a,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "KYC-03",
+                "replay de aprobacion: doble KYC infla la gamificacion",
+                "ALTA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
     let staff = match create_actor(http, db, "krs", "approved") {
         Some(a) => a,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "KYC-03",
+                "replay de aprobacion: doble KYC infla la gamificacion",
+                "ALTA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
     if !make_staff(db, &staff, "supervisor") {
         return;
@@ -1453,11 +1705,29 @@ fn attack_kyc_replay_approval(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
 fn attack_audit_reviewer_forgery(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
     let borrower = match create_actor(http, db, "arf", "pending_review") {
         Some(a) => a,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "KYC-04",
+                "forgery de auditoria: el revisor declarado no es el real",
+                "ALTA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
     let staff = match create_actor(http, db, "ars", "approved") {
         Some(a) => a,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "KYC-04",
+                "forgery de auditoria: el revisor declarado no es el real",
+                "ALTA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
     if !make_staff(db, &staff, "supervisor") {
         return;
@@ -1506,11 +1776,29 @@ fn attack_audit_reviewer_forgery(http: &Http, db: &mut Db, cases: &mut Vec<Case>
 fn attack_kyc_cross_profile(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
     let attacker = match create_actor(http, db, "kcp", "pending_review") {
         Some(a) => a,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "KYC-05",
+                "IDOR: enviar KYC sobre el perfil de otra persona",
+                "ALTA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
     let victim = match create_actor(http, db, "kcv", "approved") {
         Some(a) => a,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "KYC-05",
+                "IDOR: enviar KYC sobre el perfil de otra persona",
+                "ALTA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
 
     let resp = http.rpc(
@@ -1553,11 +1841,29 @@ fn attack_kyc_cross_profile(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
 fn attack_dashboard_idor(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
     let attacker = match create_actor(http, db, "dsh", "approved") {
         Some(a) => a,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "KYC-06",
+                "IDOR: leer el dashboard financiero de otra cuenta",
+                "CRITICA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
     let victim = match create_actor(http, db, "dsv", "approved") {
         Some(a) => a,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "KYC-06",
+                "IDOR: leer el dashboard financiero de otra cuenta",
+                "CRITICA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
 
     let resp = http.rpc(
@@ -1665,7 +1971,16 @@ fn attack_kyc_photo_bomb(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
     // Denegacion de servicio: fotos KYC gigantes (base64) sin limite de tamano.
     let borrower = match create_actor(http, db, "bomb", "pending_review") {
         Some(a) => a,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "KYC-08",
+                "KYC sin limite de tamano: fotos gigantes saturan la base",
+                "MEDIA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
 
     // 2 MB de base64 (aproximadamente 1.5 MB de binario).
@@ -1779,12 +2094,30 @@ fn print_report(cases: &[Case]) {
 fn attack_partial_payment(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
     let borrower = match create_actor(http, db, "par", "approved") {
         Some(a) => a,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "PAY-09",
+                "subpago: un pago parcial liquida el prestamo y regala puntos",
+                "CRITICA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
 
     let (loan_id, inst_id, amount) = match seed_loan(db, &borrower.profile_id, 100.0) {
         Some(x) => x,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "PAY-09",
+                "subpago: un pago parcial liquida el prestamo y regala puntos",
+                "CRITICA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
 
     // El seed crea una cuota unica de 100. La rebajamos a 25 para que el
@@ -1830,7 +2163,16 @@ fn attack_partial_payment(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
     // La mesa de control aprueba el comprobante parcial.
     let staff = match create_actor(http, db, "pst", "approved") {
         Some(a) => a,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "PAY-09",
+                "subpago: un pago parcial liquida el prestamo y regala puntos",
+                "CRITICA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
     if !make_staff(db, &staff, "supervisor") {
         return;
@@ -1899,7 +2241,16 @@ fn attack_partial_payment(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
 fn attack_field_collection(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
     let staff = match create_actor(http, db, "fcs", "approved") {
         Some(a) => a,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "PAY-10",
+                "cobranza en campo: la RPC acepta installmentId y crea el pago",
+                "ALTA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
     if !make_staff(db, &staff, "collector") {
         return;
@@ -1907,12 +2258,30 @@ fn attack_field_collection(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
 
     let borrower = match create_actor(http, db, "fcb", "approved") {
         Some(a) => a,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "PAY-10",
+                "cobranza en campo: la RPC acepta installmentId y crea el pago",
+                "ALTA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
 
     let (loan_id, inst_id, amount) = match seed_loan(db, &borrower.profile_id, 50.0) {
         Some(x) => x,
-        None => return,
+        None => {
+            skip(
+                &mut *cases,
+                "PAY-10",
+                "cobranza en campo: la RPC acepta installmentId y crea el pago",
+                "ALTA",
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into(),
+            );
+            return;
+        }
     };
 
     // El prestamista cobra en campo: manda installmentId (NO paymentId).
@@ -1956,6 +2325,92 @@ fn attack_field_collection(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
     });
 }
 
+/**
+ * Registra un caso que no pudo ejecutarse.
+ *
+ * Es importante que los casos omitidos APAREZCAN en el informe: si un
+ * escenario no se puede preparar, el resumen debe decirlo en vez de
+ * reducir el numero de pruebas sin avisar (un "0 vulnerabilidades" sobre 22
+ * pruebas en lugar de 32 es un falso positivo).
+ */
+fn skip(cases: &mut Vec<Case>, id: &'static str, title: &'static str, severity: &'static str, detail: String) {
+    cases.push(Case {
+        id,
+        title,
+        severity,
+        outcome: Outcome::Skipped,
+        detail,
+    });
+}
+
+/// Verifica que la identidad del caller se resuelve bien.
+///
+/// Este caso protege contra un fallo que ya ocurrio: las 6 RPC de Ubii
+/// leian `request.jwt.claim.sub`, GUC que PostgREST v12+ ya no expone
+/// (expone el JWT completo en `request.jwt.claims`). El valor era
+/// siempre NULL, asi que TODAS las guardas de propiedad estaban
+/// anuladas sin que nada lo indicara.
+///
+/// El caso comprueba que un token de sesion valido produce un caller_id
+/// utilizable, y que el mismo mecanismo bloquea el acceso ajeno.
+fn attack_caller_identity(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
+    let attacker = match create_actor(http, db, "cid", "approved") {
+        Some(a) => a,
+        None => {
+            skip(
+                &mut *cases,
+                "AUTH-13",
+                "identidad del caller: el helper resuelve el sub del JWT",
+                "ALTA",
+                "No se pudo crear el actor de prueba".into(),
+            );
+            return;
+        }
+    };
+
+    // El atacante NO es prestamista: su RPC de aprobacion de KYC debe fallar.
+    let borrower = match create_actor(http, db, "ci2", "pending_review") {
+        Some(b) => b,
+        None => return,
+    };
+
+    // Via directa a la RPC (como lo haria un atacante con la anon key).
+    let resp = http.rpc(
+        "approve_ubii_kyc",
+        Some(&attacker.access_token),
+        json!({
+            "p_profile_id": borrower.profile_id,
+            "p_notes": "intento con sesion de prestatario",
+        }),
+    );
+
+    // Efecto: el perfil de la victima NO debe quedar aprobado.
+    let status = db.text(
+        "SELECT kyc_status FROM ubii_profiles WHERE id = CAST($1 AS text)::uuid",
+        &[&borrower.profile_id.as_str()],
+    );
+
+    let approved = status == "approved";
+    let blocked = resp.status == 403 || resp.status == 401;
+
+    cases.push(Case {
+        id: "AUTH-13",
+        title: "identidad del caller: la sesion de un prestatario no opera la mesa de control",
+        severity: "ALTA",
+        outcome: if blocked && !approved {
+            Outcome::Blocked
+        } else {
+            Outcome::Vulnerable
+        },
+        detail: format!(
+            "HTTP {} | KYC resultante: {} (esperado: sin aprobar) | {}",
+            resp.status,
+            if status.is_empty() { "(vacio)".into() } else { status },
+            resp.error()
+        ),
+    });
+}
+
 fn main() {
     let cfg = Config::from_env();
     let http = Http {
@@ -1989,6 +2444,7 @@ fn main() {
 
     println!("\n-> Ataques de control de acceso...");
     attack_no_auth(&http, &mut db, &mut cases);
+    attack_caller_identity(&http, &mut db, &mut cases);
 
     println!("-> Ataques al flujo de PAGO...");
     attack_payment_idor_report(&http, &mut db, &mut cases);
