@@ -1,0 +1,255 @@
+# =============================================================================
+# UBII LENDING - ORQUESTACION DE PRODUCCION (VM instabox-prestamos)
+# =============================================================================
+# Topologia:
+#
+#   Internet
+#      |
+#      | HTTPS (cloudflared tunnel: no se abre ningun puerto en el host)
+#      v
+#   [ caddy ]  reverse proxy: TLS, SPA, API
+#      |
+#      +-- /            -> pwa        (nginx, build estatico)
+#      +-- /api/*       -> backend    (node/express, :4000)
+#      +-- /auth/v1/*   -> gotrue     (supabase auth, :9999)
+#      +-- /rest/v1/*   -> postgrest  (RPC y REST, :3000)
+#
+#   Bases de datos (red interna, NO publicadas):
+#      postgres  (Supabase Postgres 17)  -> datos Ubii + auth
+#      mariadb   (Frappe / ERPNext)      -> core contable
+#      redis     (cache + queue de Frappe)
+#
+# Politica de exposicion:
+#   - El unico puerto abierto hacia internet es el del tunnel (HTTPS).
+#   - Postgres/MariaDB/Redis viven en la red interna de Docker: no se
+#     publican puertos al host. Asi no se exponen credenciales.
+#   - El backend y el PWA se comunican por la red de Docker.
+# =============================================================================
+
+name: ubii-lending
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  # ------------------------------------------------------------------ BD
+  postgres:
+    image: public.ecr.aws/supabase/postgres:17.6.1.143
+    container_name: ubii-postgres
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?definir POSTGRES_PASSWORD en .env}
+      POSTGRES_DB: postgres
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    networks: [ubii-net]
+
+  # ------------------------------------------------------------- Auth
+  gotrue:
+    image: public.ecr.aws/supabase/gotrue:v2.198.0
+    container_name: ubii-gotrue
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: "9999"
+      API_EXTERNAL_URL: ${SUPABASE_PUBLIC_URL}
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${POSTGRES_PASSWORD}@postgres:5432/postgres
+      GOTRUE_DB_NAMESPACE: auth
+      GOTRUE_JWT_SECRET: ${SUPABASE_JWT_SECRET}
+      GOTRUE_JWT_EXP: 3600
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_JWT_ISSUER: ${SUPABASE_PUBLIC_URL}/auth/v1
+      GOTRUE_JWT_VALIDMETHODS: HS256,RS256,ES256
+      GOTRUE_DISABLE_SIGNUP: "false"
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_MAILER_AUTOCONFIRM: "true"
+      GOTRUE_SITE_URL: ${APP_PUBLIC_URL}
+      GOTRUE_URI_ALLOW_LIST: ${APP_PUBLIC_URL}
+      GOTRUE_LOG_LEVEL: warn
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9999/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks: [ubii-net]
+
+  # --------------------------------------------------------------- RPC
+  postgrest:
+    image: public.ecr.aws/supabase/postgrest:v14.14
+    container_name: ubii-postgrest
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${POSTGRES_PASSWORD}@postgres:5432/postgres
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: ${SUPABASE_JWT_SECRET}
+      PGRST_APP_SETTINGS_JWT_SECRET: ${SUPABASE_JWT_SECRET}
+      PGRST_API_PORT: "3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    networks: [ubii-net]
+
+  # ----------------------------------------------------------- Realtime
+  realtime:
+    image: public.ecr.aws/supabase/realtime:v2.34.53
+    container_name: ubii-realtime
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://supabase_admin:${POSTGRES_PASSWORD}@postgres:5432/postgres
+      SECRET_KEY_BASE: ${REALTIME_SECRET_KEY}
+      API_JWT_SECRET: ${SUPABASE_JWT_SECRET}
+      DB_AFTER_CONNECT_QUERY: "SET search_path TO _realtime"
+      APP_NAME: realtime
+      SEED_SELF_HOST: "true"
+      RUN_JANITOR: "true"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4000/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    networks: [ubii-net]
+
+  # ------------------------------------------------------------- Backend
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: ubii-backend
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      postgres:
+        condition: service_healthy
+      gotrue:
+        condition: service_started
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/postgres
+      SUPABASE_URL: http://gotrue:9999
+      SUPABASE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL}
+      SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY}
+      SUPABASE_JWT_SECRET: ${SUPABASE_JWT_SECRET}
+      FRAPPE_URL: http://frappe:8000
+      FRAPPE_API_KEY: ${FRAPPE_API_KEY}
+      FRAPPE_API_SECRET: ${FRAPPE_API_SECRET}
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      EMAIL_FROM: ${EMAIL_FROM:-"Ubii Lending <notificaciones@ubii.dev>"}
+      CORS_ORIGIN: ${APP_PUBLIC_URL}
+      BCV_FALLBACK_RATE: ${BCV_FALLBACK_RATE:-45.85}
+    networks: [ubii-net]
+
+  # ---------------------------------------------------------------- PWA
+  pwa:
+    build:
+      context: ./pwa
+      dockerfile: Dockerfile
+    container_name: ubii-pwa
+    restart: unless-stopped
+    logging: *default-logging
+    networks: [ubii-net]
+
+  # ------------------------------------------------------------- Frappe
+  mariadb:
+    image: mariadb:10.6
+    container_name: ubii-mariadb
+    restart: unless-stopped
+    logging: *default-logging
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --skip-character-set-client-handshake
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD}
+    volumes:
+      - mariadb-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    networks: [ubii-net]
+
+  redis:
+    image: redis:alpine
+    container_name: ubii-redis
+    restart: unless-stopped
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    networks: [ubii-net]
+
+  frappe:
+    image: frappe/bench:latest
+    container_name: ubii-frappe
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command:
+      - bash
+      - -c
+      - |
+        printf '[client]\nssl=0\n' > ~/.my.cnf
+        cd /workspace/frappe-bench
+        echo "Esperando a MariaDB y Redis..."
+        until mariadb -h mariadb -u root -p"$$MARIADB_ROOT_PASSWORD" -e "SELECT 1" > /dev/null 2>&1; do sleep 2; done
+        until redis-cli -h redis ping > /dev/null 2>&1; do sleep 2; done
+        echo "Arrancando el bench (frappe/erpnext/lending)..."
+        exec bench start
+    environment:
+      SHELL: /bin/bash
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD}
+    volumes:
+      - ./bench:/workspace
+    working_dir: /workspace
+    networks: [ubii-net]
+
+networks:
+  ubii-net:
+    driver: bridge
+
+volumes:
+  postgres-data:
+  mariadb-data:
