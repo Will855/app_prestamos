@@ -4,6 +4,7 @@ import { validateBody } from '../middlewares/validateRequest.js';
 import { asyncHandler } from '../middlewares/errorHandler.js';
 import { requireStaff } from '../middlewares/auth.js';
 import { ApiResponse, PendingPaymentItem, ApprovePaymentDto, RejectPaymentDto } from '../types/index.js';
+import { complianceLimiter } from '../middlewares/rateLimiter.js';
 
 export const adminPaymentRouter = Router();
 
@@ -35,6 +36,7 @@ adminPaymentRouter.get(
  */
 adminPaymentRouter.post(
   '/approve',
+  complianceLimiter,
   validateBody<ApprovePaymentDto>([], (body) => {
     if (!body.paymentId && (!body.loanId || !body.installmentId)) {
       return 'Debe proveer paymentId o (loanId e installmentId).';
@@ -71,6 +73,7 @@ adminPaymentRouter.post(
  */
 adminPaymentRouter.post(
   '/reject',
+  complianceLimiter,
   validateBody<RejectPaymentDto>(['paymentId']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const ipAddress = (req.headers['x-forwarded-for'] as string) || req.ip || req.socket.remoteAddress;

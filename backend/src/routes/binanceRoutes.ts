@@ -90,8 +90,34 @@ binanceWebhookRouter.post(
       return;
     }
 
-    // Procesar evento de pago
+    // ------------------------------------------------------------------
+    // A9: anti-replay de la nonce.
+    //
+    // La firma ya es valida: el payload no fue alterado. Lo que se impide
+    // aqui es que un payload valido se procese DOS VECES. La nonce se
+    // registra con clave primaria, asi que el segundo reenvio dentro de
+    // la ventana de 5 minutos se rechaza.
+    // ------------------------------------------------------------------
     const payload = req.body;
+    let merchantTradeNo: string | null = null;
+    try {
+      const parsed = typeof payload?.data === 'string' ? JSON.parse(payload.data) : payload?.data;
+      merchantTradeNo = parsed?.merchantTradeNo || null;
+    } catch {
+      merchantTradeNo = null;
+    }
+
+    const nonceIsNew = await binanceService.registerWebhookNonce(nonceHeader!, merchantTradeNo);
+    if (!nonceIsNew) {
+      console.warn('[Binance Pay Webhook] Rejected replayed nonce:', nonceHeader);
+      res.status(401).json({
+        returnCode: 'FAIL',
+        returnMessage: 'Payload ya procesado (replay).',
+      });
+      return;
+    }
+
+    // Procesar evento de pago
     console.log('[Binance Pay Webhook] Verified signature successfully. Event:', payload.bizStatus);
 
     if (payload.bizStatus === 'PAY_SUCCESS') {

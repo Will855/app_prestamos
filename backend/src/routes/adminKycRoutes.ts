@@ -4,6 +4,7 @@ import { validateBody } from '../middlewares/validateRequest.js';
 import { asyncHandler } from '../middlewares/errorHandler.js';
 import { requireStaff } from '../middlewares/auth.js';
 import { ApiResponse, PendingKycItem, ApproveKycDto, RejectKycDto } from '../types/index.js';
+import { complianceLimiter } from '../middlewares/rateLimiter.js';
 
 export const adminKycRouter = Router();
 
@@ -35,6 +36,7 @@ adminKycRouter.get(
  */
 adminKycRouter.post(
   '/approve',
+  complianceLimiter,
   validateBody<ApproveKycDto>(['profileId']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const { profileId, notes, riskScore } = req.body;
@@ -72,6 +74,7 @@ adminKycRouter.post(
  */
 adminKycRouter.post(
   '/reject',
+  complianceLimiter,
   validateBody<RejectKycDto>(['profileId']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const { profileId, reason } = req.body;

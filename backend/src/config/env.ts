@@ -13,6 +13,13 @@ export const config = {
   databaseUrl: process.env.DATABASE_URL || 'postgresql://postgres:postgres@127.0.0.1:54322/postgres',
   supabase: {
     url: process.env.SUPABASE_URL || 'http://127.0.0.1:54321',
+    // URL publica de la API de Supabase (la que ve el navegador).
+    //
+    // Es distinta de `url`: dentro de la red de Docker el backend habla con
+    // `http://gotrue:9999`, pero el token que emite GoTrue lleva el issuer
+    // de la URL publica. Validar el issuer contra `url` rechazaba TODOS los
+    // tokens en produccion.
+    publicUrl: process.env.SUPABASE_PUBLIC_URL || process.env.SUPABASE_URL || 'http://127.0.0.1:54321',
     anonKey: process.env.SUPABASE_ANON_KEY || '',
     // Secret de firma JWT de GoTrue. Permite validar el access token del PWA
     // de forma local (HS256) sin depender de una llamada de red al Auth server.

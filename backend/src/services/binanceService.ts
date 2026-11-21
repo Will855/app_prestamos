@@ -542,6 +542,55 @@ export const binanceService = {
   },
 
   /**
+   * Registra la nonce de un webhook ya validado (A9).
+   *
+   * La ventana anti-replay de 5 minutos sobre el timestamp NO impide el
+   * replay: un payload firmado se puede reenviar dentro de esa ventana y
+   * el sistema lo aceptaria de nuevo. La idempotencia por
+   * `merchant_trade_no` mitiga el caso comun, pero no cubre el replay de
+   * un webhook de DEPOSITO contra una orden nueva, ni el replay tras un
+   * rollback de la base.
+   *
+   * Aqui la nonce se registra en `ubii_binance_nonces`, cuya clave primaria
+   * da la atomicidad: dos peticiones concurrentes con la misma nonce
+   * compiten por el mismo indice y solo una inserta.
+   *
+   * Devuelve `true` si la nonce es nueva (el webhook debe procesarse) y
+   * `false` si ya se habia visto (replay -> 401).
+   *
+   * Falla en cerrado: si la migracion `migration_binance_nonce.sql` no esta
+   * aplicada, el webhook se rechaza con 503. Aceptar el trafico sin la
+   * proteccion seria devolver el sistema al estado vulnerable.
+   */
+  async registerWebhookNonce(nonce: string, merchantTradeNo?: string | null): Promise<boolean> {
+    try {
+      const res = await query<{ register_ubii_binance_nonce: boolean }>(
+        'SELECT public.register_ubii_binance_nonce($1, $2) AS register_ubii_binance_nonce',
+        [nonce, merchantTradeNo || null]
+      );
+
+      // Limpieza perezosa: las nonces mas antiguas que 10 minutos ya no
+      // pueden ser replayadas (la ventana de aceptacion es de 5). Se hace
+      // de forma oportunista para no anadir un job programado.
+      if (Math.random() < 0.05) {
+        await query('SELECT public.cleanup_ubii_binance_nonces()').catch(() => undefined);
+      }
+
+      return res.rows[0]?.register_ubii_binance_nonce === true;
+    } catch (err: any) {
+      const code = err?.code;
+      if (code === '42883' || /register_ubii_binance_nonce/i.test(err?.message || '')) {
+        throw new AppError(
+          'La proteccion anti-replay del webhook no esta disponible: falta aplicar la ' +
+            'migracion migration_binance_nonce.sql.',
+          503
+        );
+      }
+      throw err;
+    }
+  },
+
+  /**
    * Procesa la notificacion de pago.
    *
    * Delega en la RPC `process_binance_payment`, que es atomica y

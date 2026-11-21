@@ -4,6 +4,7 @@ import { validateBody } from '../middlewares/validateRequest.js';
 import { requireAuth, requireProfileId } from '../middlewares/auth.js';
 import { asyncHandler } from '../middlewares/errorHandler.js';
 import { ApiResponse, P2PLookupDto, P2PTransferDto, RecipientProfile, P2PTransferResult } from '../types/index.js';
+import { transferLimiter } from '../middlewares/rateLimiter.js';
 
 export const p2pRouter = Router();
 
@@ -38,6 +39,7 @@ p2pRouter.post(
  */
 p2pRouter.post(
   '/transfer',
+  transferLimiter,
   validateBody<P2PTransferDto>(
     ['senderProfileId', 'amountUSD'],
     (body) => {

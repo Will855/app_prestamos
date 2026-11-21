@@ -4,6 +4,7 @@ import { requireAuth, requireProfileId } from '../middlewares/auth.js';
 import { validateBody } from '../middlewares/validateRequest.js';
 import { asyncHandler } from '../middlewares/errorHandler.js';
 import { ApiResponse, CreateLoanDto } from '../types/index.js';
+import { loanRequestLimiter } from '../middlewares/rateLimiter.js';
 
 export const loanRouter = Router();
 
@@ -17,6 +18,7 @@ loanRouter.use(requireAuth);
  */
 loanRouter.post(
   '/request',
+  loanRequestLimiter,
   validateBody<CreateLoanDto>(['profileId', 'amount']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     // El profileId se deriva del token: se ignora el que venga en el body.

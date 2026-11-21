@@ -5,6 +5,7 @@ import { asyncHandler } from '../middlewares/errorHandler.js';
 import { ApiResponse, ReportPaymentDto } from '../types/index.js';
 import { query } from '../config/db.js';
 import { requireAuth, requireProfileId } from '../middlewares/auth.js';
+import { paymentReportLimiter } from '../middlewares/rateLimiter.js';
 
 export const paymentRouter = Router();
 
@@ -17,6 +18,7 @@ paymentRouter.use(requireAuth);
  */
 paymentRouter.post(
   '/report',
+  paymentReportLimiter,
   validateBody<ReportPaymentDto>(['loanId', 'installmentId', 'referenceNumber']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const ipAddress = (req.headers['x-forwarded-for'] as string) || req.ip || req.socket.remoteAddress;

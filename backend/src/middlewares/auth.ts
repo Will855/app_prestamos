@@ -52,7 +52,10 @@ async function verifyAccessToken(token: string): Promise<SupabaseClaims> {
     try {
       const decoded = jwt.verify(token, config.supabase.jwtSecret, {
         algorithms: ['HS256'],
-        issuer: `${config.supabase.url}/auth/v1`,
+        // El issuer del token es el de la URL PUBLICA de Supabase (la que ve
+        // el navegador), no el de la URL interna de Docker. Validarlo contra
+        // la interna rechazaba todos los tokens en produccion.
+        issuer: `${config.supabase.publicUrl}/auth/v1`,
       }) as SupabaseClaims;
 
       if (!decoded.sub) {

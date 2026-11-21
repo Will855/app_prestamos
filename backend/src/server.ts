@@ -6,6 +6,7 @@ import { pool } from './config/db.js';
 import { requestLogger } from './middlewares/requestLogger.js';
 import { errorHandler } from './middlewares/errorHandler.js';
 import { requireAuth, requireStaff } from './middlewares/auth.js';
+import { globalLimiter, publicLimiter } from './middlewares/rateLimiter.js';
 import { adminKycRouter } from './routes/adminKycRoutes.js';
 import { adminPaymentRouter } from './routes/adminPaymentRoutes.js';
 import { binanceRouter, binanceWebhookRouter } from './routes/binanceRoutes.js';
@@ -22,17 +23,77 @@ import { ApiResponse } from './types/index.js';
 
 const app = express();
 
+// -----------------------------------------------------------------------
+// A8 (critico): `trust proxy`.
+//
+// El backend corre DETRAS de un proxy inverso (nginx en el compose de
+// produccion, cloudflared delante). Express, por defecto, no se fia de
+// `X-Forwarded-For` y usa la IP del socket: la del proxy. Con todos los
+// clientes detras del mismo proxy, `req.ip` es SIEMPRE el mismo, asi que:
+//
+//   - El limitador global trataria a toda la poblacion como un solo actor
+//     (el limite de 300/15 min se agotaba entre todos).
+//   - El registro de auditoria guardaria siempre la IP del proxy.
+//
+// Se declara `1` (un unico proxy de confianza) y no `true`: con `true`
+// cualquier cliente podria falsear la cabecera y evadir el rate limiting.
+//
+// En desarrollo (sin proxy delante) se deja el valor por defecto de Express
+// para que `req.ip` sea la IP real del cliente.
+// -----------------------------------------------------------------------
+const TRUST_PROXY_HOPS = process.env.TRUST_PROXY_HOPS;
+if (TRUST_PROXY_HOPS !== undefined && TRUST_PROXY_HOPS !== '') {
+  const hops = Number(TRUST_PROXY_HOPS);
+  app.set('trust proxy', Number.isFinite(hops) && hops > 0 ? hops : 1);
+}
+
 // Security middlewares
 app.use(helmet());
+// -----------------------------------------------------------------------
+// A5: CORS estricto por entorno
+//
+// Antes el callback hacia `callback(null, true)` en AMBAS ramas: el `else`
+// tenia el comentario "Permissive in local development" pero no habia
+// ninguna condicion de entorno, asi que cualquier origen podia llamar a
+// la API con `credentials: true`.
+//
+// Ahora:
+//   - Sin Origin (curl, apps moviles, server-to-server): se permite. No
+//     hay navegador que pueda ser tricked por un origen.
+//   - Con Origin en la lista configurada: se permite.
+//   - Con Origin desconocido: se RECHAZA (error de CORS).
+//   - En produccion, '*' no es valido: la lista debe ser explicita.
+// -----------------------------------------------------------------------
+const ALLOWED_ORIGINS = Array.isArray(config.corsOrigin)
+  ? config.corsOrigin
+  : [config.corsOrigin];
+
+const WILDCARD_ALLOWED =
+  config.nodeEnv !== 'production' && ALLOWED_ORIGINS.includes('*');
+
+if (config.nodeEnv === 'production' && ALLOWED_ORIGINS.includes('*')) {
+  console.warn(
+    '[security] CORS_ORIGIN="*" con NODE_ENV=production: cualquier sitio podria ' +
+      'llamar a la API. Define los origenes permitidos explicitamente.'
+  );
+}
+
 app.use(
   cors({
     origin: (origin, callback) => {
-      // Allow requests with no origin (mobile apps, curl, server-to-server) or matched origins
-      if (!origin || config.corsOrigin === '*' || (Array.isArray(config.corsOrigin) && config.corsOrigin.includes(origin))) {
+      if (!origin) {
+        // Peticion sin Origin: no hay contexto de navegador.
         callback(null, true);
-      } else {
-        callback(null, true); // Permissive in local development
+        return;
       }
+
+      if (WILDCARD_ALLOWED || ALLOWED_ORIGINS.includes(origin)) {
+        callback(null, true);
+        return;
+      }
+
+      console.warn(`[security] Origen bloqueado por CORS: ${origin}`);
+      callback(new Error(`Origen no permitido por CORS: ${origin}`));
     },
     credentials: true,
   })
@@ -73,6 +134,20 @@ app.get(['/health', '/api/health'], async (_req: Request, res: Response) => {
   }
 });
 
+// -----------------------------------------------------------------------
+// A8: Rate limiting
+//
+// El limitador global se monta SOBRE '/api', es decir ANTES de los routers:
+// a esta altura `req.actor` todavia no existe (lo resuelve `requireAuth`
+// dentro de cada router). Por eso la clave se deriva del token verificado
+// y, en su defecto, de la IP normalizada: dos prestatarios en la misma red
+// no deben agotarse el limite del otro.
+//
+// Los limitadores por endpoint se aplican en cada router, DESPUES de su
+// middleware de autenticacion, y ahi si pueden usar el actor resuelto.
+// -----------------------------------------------------------------------
+app.use('/api', globalLimiter);
+
 // Modular API routes
 //
 // Politica de acceso:
@@ -80,8 +155,8 @@ app.get(['/health', '/api/health'], async (_req: Request, res: Response) => {
 //                (protegido por firma criptografica, no por sesion).
 //   - Auth     : requiere un access token valido de Supabase (prestatario).
 //   - Staff    : requiere un access token valido de personal (prestamista).
-app.use('/api/bcv', bcvRouter);
-app.use('/api/binance/webhook', binanceWebhookRouter);
+app.use('/api/bcv', publicLimiter, bcvRouter);
+app.use('/api/binance/webhook', publicLimiter, binanceWebhookRouter);
 app.use('/api/binance', requireAuth, binanceRouter);
 app.use('/api/admin/kyc', requireStaff, adminKycRouter);
 app.use('/api/admin/payments', requireStaff, adminPaymentRouter);

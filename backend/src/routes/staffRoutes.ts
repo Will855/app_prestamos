@@ -4,6 +4,7 @@ import { requireStaff, requireStaffRole } from '../middlewares/auth.js';
 import { asyncHandler, AppError } from '../middlewares/errorHandler.js';
 import { validateBody } from '../middlewares/validateRequest.js';
 import { ApiResponse } from '../types/index.js';
+import { disbursementLimiter } from '../middlewares/rateLimiter.js';
 
 /**
  * Modulo de personal (prestamista).
@@ -298,6 +299,7 @@ staffRouter.get(
  */
 staffRouter.post(
   '/loans/disburse',
+  disbursementLimiter,
   validateBody(['profileId', 'amount', 'termWeeks', 'bankAccountId'], (body) => {
     const amount = Number(body.amount);
     if (isNaN(amount) || amount <= 0) {
