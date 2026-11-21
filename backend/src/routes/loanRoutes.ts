@@ -2,8 +2,9 @@ import { Router, Request, Response } from 'express';
 import { loanService } from '../services/loanService.js';
 import { requireAuth, requireProfileId } from '../middlewares/auth.js';
 import { validateBody } from '../middlewares/validateRequest.js';
-import { asyncHandler } from '../middlewares/errorHandler.js';
+import { asyncHandler, AppError } from '../middlewares/errorHandler.js';
 import { ApiResponse, CreateLoanDto } from '../types/index.js';
+import { query } from '../config/db.js';
 import { loanRequestLimiter } from '../middlewares/rateLimiter.js';
 
 export const loanRouter = Router();
@@ -11,6 +12,56 @@ export const loanRouter = Router();
 // Toda la superficie de prestamos exige sesion: el perfil destino se toma
 // del actor autenticado, nunca del cuerpo de la peticion.
 loanRouter.use(requireAuth);
+
+/**
+ * POST /api/loans/quote
+ * Plan de pagos de un crédito: tasa, interés, total y calendario de cuotas.
+ *
+ * El simulador de la PWA NO calcula nada: pide el plan aquí y muestra lo
+ * que devuelve. Antes la PWA aplicaba su propia fórmula
+ * (`amount * rate * (weeks/4)`) mientras la base de datos aplicaba otra
+ * (`amount * (1 + rate)`), así que el prestatario veía una cuota y le
+ * cobraban otra. Ahora hay una sola fórmula, en
+ * `public.calculate_ubii_loan_terms()`.
+ *
+ * No muta nada: no crea préstamo, no toca la línea de crédito.
+ */
+loanRouter.post(
+  '/quote',
+  validateBody(['amount', 'termWeeks'], (body) => {
+    const amount = Number(body.amount);
+    if (isNaN(amount) || amount <= 0) {
+      return 'El monto debe ser un numero mayor a 0.';
+    }
+    const term = Number(body.termWeeks);
+    if (isNaN(term) || term < 1 || term > 52) {
+      return 'El plazo debe estar entre 1 y 52 semanas.';
+    }
+    return null;
+  }),
+  asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const profileId = requireProfileId(req);
+    const amount = Number(req.body.amount);
+    const termWeeks = Number(req.body.termWeeks);
+
+    const quoteRes = await query(
+      `SELECT public.calculate_ubii_loan_terms($1, $2, $3) AS quote`,
+      [profileId, amount, termWeeks]
+    );
+
+    const quote = quoteRes.rows[0]?.quote;
+    if (!quote) {
+      throw new AppError('No se pudo calcular el plan de pagos.', 500);
+    }
+
+    const response: ApiResponse = {
+      success: true,
+      data: quote,
+    };
+
+    res.json(response);
+  })
+);
 
 /**
  * POST /api/loans/request

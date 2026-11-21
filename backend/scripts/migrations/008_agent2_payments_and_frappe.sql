@@ -486,10 +486,15 @@ REVOKE EXECUTE ON FUNCTION public.report_ubii_payment(uuid, uuid, varchar, varch
 GRANT EXECUTE ON FUNCTION public.report_ubii_payment(uuid, uuid, varchar, varchar, numeric, varchar) TO authenticated, service_role, postgres;
 
 -- Cerrar permisos en approve_ubii_kyc y reject_ubii_kyc
-REVOKE EXECUTE ON FUNCTION public.approve_ubii_kyc(uuid, text, uuid, integer) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.approve_ubii_kyc(uuid, text, uuid, integer) TO service_role, postgres;
+--
+-- La firma es VARCHAR, no TEXT: en PostgreSQL `text` y `varchar` son tipos
+-- DISTINTOS, y un REVOKE sobre la firma equivocada aborta la migracion con
+-- "function does not exist". Las migraciones 004 y 005 crean estas funciones
+-- con VARCHAR.
+REVOKE EXECUTE ON FUNCTION public.approve_ubii_kyc(uuid, varchar, uuid, integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.approve_ubii_kyc(uuid, varchar, uuid, integer) TO service_role, postgres;
 
-REVOKE EXECUTE ON FUNCTION public.reject_ubii_kyc(uuid, text, uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.reject_ubii_kyc(uuid, text, uuid) TO service_role, postgres;
+REVOKE EXECUTE ON FUNCTION public.reject_ubii_kyc(uuid, varchar, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.reject_ubii_kyc(uuid, varchar, uuid) TO service_role, postgres;
 
 COMMIT;

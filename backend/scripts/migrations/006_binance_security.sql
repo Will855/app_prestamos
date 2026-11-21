@@ -116,7 +116,7 @@ BEGIN
 
     -- Si hay sesion de navegador, la orden solo puede ser del propio actor.
     -- Sin sesion, solo el backend (service_role / postgres) puede invocarla.
-    v_caller := NULLIF(public.ubii_caller_id();
+    v_caller := public.ubii_caller_id();
 
     IF v_caller IS NOT NULL THEN
         IF NOT EXISTS (

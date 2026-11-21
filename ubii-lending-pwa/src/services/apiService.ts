@@ -37,6 +37,29 @@ export interface BcvRateResponse {
   fromCache: boolean;
 }
 
+/**
+ * Plan de pagos devuelto por el backend.
+ *
+ * El simulador muestra estos valores tal cual: si la PWA calculase, sus
+ * numeros podrian divergir de los que se cobran.
+ */
+export interface LoanQuote {
+  tier: string;
+  interestRate: number;
+  interestPeriod: string;
+  months: number;
+  principal: number;
+  totalInterest: number;
+  totalAmount: number;
+  weeklyInstallment: number;
+  termWeeks: number;
+  installments: Array<{
+    number: number;
+    dueDate: string;
+    amount: number;
+  }>;
+}
+
 export interface IgtfCalculationResponse {
   success: boolean;
   baseAmountUSD: number;
@@ -531,7 +554,27 @@ export const apiService = {
   },
 
   /**
-   * 12. Solicitud Real de Microcrédito con Desembolso Bancario
+   * 12. Plan de pagos de un credito (cotizacion).
+   *
+   * La PWA NO calcula intereses: pide el plan al backend y muestra lo que
+   * devuelve. La formula vive en una sola funcion
+   * (`public.calculate_ubii_loan_terms`).
+   */
+  async getLoanQuote(params: { amount: number; termWeeks: number }) {
+    const res = await authFetch(`${BACKEND_URL}/loans/quote`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || data.message || 'No se pudo calcular el plan de pagos.');
+    }
+    return data.data as LoanQuote;
+  },
+
+  /**
+   * 13. Solicitud Real de Microcrédito con Desembolso Bancario
    */
   async requestLoan(params: {
     profileId: string;

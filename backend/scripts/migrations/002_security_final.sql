@@ -92,8 +92,7 @@ DECLARE
 BEGIN
     -- Identidad de quien llama (claim "sub" del JWT de Supabase).
     -- NULL cuando se invoca desde el backend como rol postgres.
-    v_caller := NULLIF(
-        public.ubii_caller_id();
+    v_caller := public.ubii_caller_id();
 
     -- Si hay una sesion de navegador, solo puede consultar su propio dashboard.
     IF v_caller IS NOT NULL AND v_caller <> p_auth_user_id THEN
@@ -262,8 +261,7 @@ DECLARE
     v_profile RECORD;
     v_caller UUID;
 BEGIN
-    v_caller := NULLIF(
-        public.ubii_caller_id();
+    v_caller := public.ubii_caller_id();
 
     IF v_caller IS NOT NULL THEN
         IF NOT EXISTS (
@@ -361,8 +359,7 @@ DECLARE
     v_credit_line_id UUID;
     v_caller UUID;
 BEGIN
-    v_caller := NULLIF(
-        public.ubii_caller_id();
+    v_caller := public.ubii_caller_id();
 
     IF v_caller IS NOT NULL AND v_caller <> p_auth_user_id THEN
         RAISE EXCEPTION

@@ -410,6 +410,8 @@ CREATE POLICY "Service role manages staff sessions" ON public.ubii_staff_session
 -- Se reemplazan por politicas que exigen sesion activa y pertenencia.
 DROP POLICY IF EXISTS "Users can view own loans" ON public.ubii_loans;
 DROP POLICY IF EXISTS "Users can only view their own loans" ON public.ubii_loans;
+DROP POLICY IF EXISTS "Borrower can view own loans" ON public.ubii_loans;
+
 CREATE POLICY "Borrower can view own loans" ON public.ubii_loans
     FOR SELECT TO authenticated
     USING (profile_id IN (
@@ -418,6 +420,8 @@ CREATE POLICY "Borrower can view own loans" ON public.ubii_loans
 
 DROP POLICY IF EXISTS "Users can view own installments" ON public.ubii_installments;
 DROP POLICY IF EXISTS "Users can only view installments of their own loans" ON public.ubii_installments;
+DROP POLICY IF EXISTS "Borrower can view own installments" ON public.ubii_installments;
+
 CREATE POLICY "Borrower can view own installments" ON public.ubii_installments
     FOR SELECT TO authenticated
     USING (loan_id IN (
@@ -427,6 +431,8 @@ CREATE POLICY "Borrower can view own installments" ON public.ubii_installments
     ));
 
 DROP POLICY IF EXISTS "Users can view own payments" ON public.ubii_payments;
+DROP POLICY IF EXISTS "Borrower can view own payments" ON public.ubii_payments;
+
 CREATE POLICY "Borrower can view own payments" ON public.ubii_payments
     FOR SELECT TO authenticated
     USING (profile_id IN (
@@ -435,6 +441,8 @@ CREATE POLICY "Borrower can view own payments" ON public.ubii_payments
 
 DROP POLICY IF EXISTS "Users can view own transactions" ON public.ubii_transactions;
 DROP POLICY IF EXISTS "Users can only view their own transactions" ON public.ubii_transactions;
+DROP POLICY IF EXISTS "Borrower can view own transactions" ON public.ubii_transactions;
+
 CREATE POLICY "Borrower can view own transactions" ON public.ubii_transactions
     FOR SELECT TO authenticated
     USING (profile_id IN (
@@ -443,6 +451,8 @@ CREATE POLICY "Borrower can view own transactions" ON public.ubii_transactions
 
 DROP POLICY IF EXISTS "Users can view own credit line" ON public.ubii_credit_lines;
 DROP POLICY IF EXISTS "Users can only view their own credit line" ON public.ubii_credit_lines;
+DROP POLICY IF EXISTS "Borrower can view own credit line" ON public.ubii_credit_lines;
+
 CREATE POLICY "Borrower can view own credit line" ON public.ubii_credit_lines
     FOR SELECT TO authenticated
     USING (profile_id IN (
@@ -451,11 +461,15 @@ CREATE POLICY "Borrower can view own credit line" ON public.ubii_credit_lines
 
 DROP POLICY IF EXISTS "Users can view own profile" ON public.ubii_profiles;
 DROP POLICY IF EXISTS "Users can only view their own profile" ON public.ubii_profiles;
+DROP POLICY IF EXISTS "Borrower can view own profile" ON public.ubii_profiles;
+
 CREATE POLICY "Borrower can view own profile" ON public.ubii_profiles
     FOR SELECT TO authenticated
     USING (auth_user_id = auth.uid());
 
 DROP POLICY IF EXISTS "Users can view own notifications" ON public.ubii_notifications;
+DROP POLICY IF EXISTS "Borrower can view own notifications" ON public.ubii_notifications;
+
 CREATE POLICY "Borrower can view own notifications" ON public.ubii_notifications
     FOR SELECT TO authenticated
     USING (profile_id IN (
@@ -463,6 +477,8 @@ CREATE POLICY "Borrower can view own notifications" ON public.ubii_notifications
     ));
 
 DROP POLICY IF EXISTS "Users can update read status of own notifications" ON public.ubii_notifications;
+DROP POLICY IF EXISTS "Borrower can update read status of own notifications" ON public.ubii_notifications;
+
 CREATE POLICY "Borrower can update read status of own notifications" ON public.ubii_notifications
     FOR UPDATE TO authenticated
     USING (profile_id IN (
@@ -470,6 +486,8 @@ CREATE POLICY "Borrower can update read status of own notifications" ON public.u
     ));
 
 DROP POLICY IF EXISTS "Users can manage own bank accounts" ON public.ubii_bank_accounts;
+DROP POLICY IF EXISTS "Borrower can manage own bank accounts" ON public.ubii_bank_accounts;
+
 CREATE POLICY "Borrower can manage own bank accounts" ON public.ubii_bank_accounts
     FOR ALL TO authenticated
     USING (profile_id IN (
@@ -477,6 +495,8 @@ CREATE POLICY "Borrower can manage own bank accounts" ON public.ubii_bank_accoun
     ));
 
 DROP POLICY IF EXISTS "Users can view own kyc" ON public.ubii_kyc_verifications;
+DROP POLICY IF EXISTS "Borrower can view own kyc" ON public.ubii_kyc_verifications;
+
 CREATE POLICY "Borrower can view own kyc" ON public.ubii_kyc_verifications
     FOR SELECT TO authenticated
     USING (profile_id IN (
@@ -484,6 +504,8 @@ CREATE POLICY "Borrower can view own kyc" ON public.ubii_kyc_verifications
     ));
 
 DROP POLICY IF EXISTS "Users can view own binance orders" ON public.ubii_binance_orders;
+DROP POLICY IF EXISTS "Borrower can view own binance orders" ON public.ubii_binance_orders;
+
 CREATE POLICY "Borrower can view own binance orders" ON public.ubii_binance_orders
     FOR SELECT TO authenticated
     USING (profile_id IN (
@@ -491,6 +513,8 @@ CREATE POLICY "Borrower can view own binance orders" ON public.ubii_binance_orde
     ));
 
 DROP POLICY IF EXISTS "Users can view relevant audit logs" ON public.ubii_audit_logs;
+DROP POLICY IF EXISTS "Borrower can view own audit trail" ON public.ubii_audit_logs;
+
 CREATE POLICY "Borrower can view own audit trail" ON public.ubii_audit_logs
     FOR SELECT TO authenticated
     USING (target_profile_id IN (

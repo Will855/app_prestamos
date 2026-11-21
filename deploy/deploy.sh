@@ -98,14 +98,61 @@ case "$cmd" in
 
   # --------------------------------------------------------------------
   migrate)
-    echo ">> Aplicando migraciones de Ubii..."
-    for f in migration_staff_module.sql migration_security_final.sql; do
-      if ssh_vm "test -f ~/ubii/migrations/$f"; then
-        echo "   -> $f"
-        ssh_vm "cd ~/ubii && docker compose exec -T postgres psql -U postgres -d postgres -v ON_ERROR_STOP=1 < migrations/$f"
-      fi
-    done
+    echo ">> Sincronizando migraciones con la VM..."
+    # El runner y los .sql viven en el repo: se suben a ~/ubii/migrations.
+    ssh_vm 'mkdir -p ~/ubii/migrations'
+    tar -C backend/scripts/migrations -cf - . \
+      | ssh -p "$VM_PORT" -o BatchMode=yes -o StrictHostKeyChecking=no "$VM_HOST" \
+          'cd ~/ubii && tar -C migrations -xf -'
+    ssh_vm 'chmod +x ~/ubii/migrations/migrate.sh'
+    echo "   -> $(ls backend/scripts/migrations/*.sql | wc -l) ficheros enviados"
+
+    echo ">> Aplicando migraciones..."
+    # Los ficheros se copian dentro del contenedor: es donde vive el cliente
+    # de Postgres (la VM no tiene psql instalado).
+    ssh_vm "cd ~/ubii && docker compose exec -T postgres bash -c 'rm -rf /tmp/migrations && mkdir -p /tmp/migrations' && docker compose cp migrations/. postgres:/tmp/migrations/"
+
+    # El runner registra cada version aplicada en
+    # public.ubii_schema_migrations: se puede volver a ejecutar sin
+    # duplicar nada.
+    #
+    # La imagen de Supabase usa `supabase_admin` como superusuario y NO crea
+    # el rol `postgres`; un Postgres vanilla si. Se prueban los dos.
+    ssh_vm "cd ~/ubii && docker compose exec -T postgres bash -s" <<'REMOTE'
+set -uo pipefail
+export PGPASSWORD="${POSTGRES_PASSWORD:-}"
+export PGHOST=localhost PGPORT=5432 PGDATABASE=postgres
+for usuario in supabase_admin postgres; do
+    if psql -U "$usuario" -c 'SELECT 1' >/dev/null 2>&1; then
+        export PGUSER="$usuario"
+        break
+    fi
+done
+if [ -z "${PGUSER:-}" ]; then
+    echo "ERROR: no se pudo conectar con ningun superusuario (supabase_admin, postgres)." >&2
+    exit 1
+fi
+bash /tmp/migrations/migrate.sh
+REMOTE
+
     echo ">> Migraciones aplicadas."
+    ;;
+
+  # --------------------------------------------------------------------
+  migrate-status)
+    echo ">> Estado de las migraciones en la VM..."
+    ssh_vm "cd ~/ubii && docker compose exec -T postgres bash -s" <<'REMOTE'
+set -uo pipefail
+export PGPASSWORD="${POSTGRES_PASSWORD:-}"
+export PGHOST=localhost PGPORT=5432 PGDATABASE=postgres
+for usuario in supabase_admin postgres; do
+    if psql -U "$usuario" -c 'SELECT 1' >/dev/null 2>&1; then
+        export PGUSER="$usuario"
+        break
+    fi
+done
+bash /tmp/migrations/migrate.sh --status
+REMOTE
     ;;
 
   # --------------------------------------------------------------------

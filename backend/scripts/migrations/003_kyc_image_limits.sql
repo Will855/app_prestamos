@@ -93,8 +93,7 @@ DECLARE
     v_profile RECORD;
     v_caller UUID;
 BEGIN
-    v_caller := NULLIF(
-        public.ubii_caller_id();
+    v_caller := public.ubii_caller_id();
 
     IF v_caller IS NOT NULL THEN
         IF NOT EXISTS (

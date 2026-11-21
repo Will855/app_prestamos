@@ -1,0 +1,210 @@
+# =============================================================================
+# UBII LENDING - STACK DE SANDBOX (desarrollo local)
+# =============================================================================
+# Topologia (equivalente a produccion, con puertos publicados para poder
+# abrirlo en el navegador):
+#
+#   [ gateway ]  :5434  -> /auth/v1 (gotrue) + /rest/v1 (postgrest)
+#   [ pwa ]      :8081  -> nginx + bundle estatico, proxy /api -> backend
+#   [ backend ]  :4000  -> API Express
+#   [ postgres ] :5433  -> Supabase Postgres 17 (volumen propio)
+#
+# A diferencia de produccion NO se levanta Frappe/ERPNext: el core contable
+# no es necesario para revisar la app y su imagen ocupa 3.8 GB.
+#
+# Uso:
+#   docker compose --env-file .env.sandbox -f docker-compose.sandbox.yml up -d
+# =============================================================================
+
+name: ubii-sandbox
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  # ------------------------------------------------------------------ BD
+  postgres:
+    image: public.ecr.aws/supabase/postgres:17.6.1.143
+    container_name: ubii-sbx-postgres
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?definir POSTGRES_PASSWORD}
+      POSTGRES_DB: postgres
+    volumes:
+      - postgres-sbx-data:/var/lib/postgresql/data
+      # NO montado sobre /docker-entrypoint-initdb.d: ese directorio lo usa la
+      # imagen para crear los roles anon/authenticated/authenticator. Si se
+      # tapa, GoTrue y PostgREST no pueden autenticarse. Va en un subdirectorio
+      # aparte y lo ejecuta un servicio de inicializacion.
+      - ./postgres-init:/docker-entrypoint-initdb.d/zz-ubii:ro
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    networks: [ubii-sbx-net]
+
+  # ------------------------------------------------------------- Auth
+  gotrue:
+    image: public.ecr.aws/supabase/gotrue:v2.198.0
+    container_name: ubii-sbx-gotrue
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: "9999"
+      API_EXTERNAL_URL: ${SUPABASE_PUBLIC_URL}
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${POSTGRES_PASSWORD}@postgres:5432/postgres
+      GOTRUE_DB_NAMESPACE: auth
+      GOTRUE_JWT_SECRET: ${SUPABASE_JWT_SECRET}
+      GOTRUE_JWT_EXP: 3600
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_JWT_ISSUER: ${SUPABASE_PUBLIC_URL}/auth/v1
+      GOTRUE_JWT_VALIDMETHODS: HS256,RS256,ES256
+      GOTRUE_DISABLE_SIGNUP: "false"
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_MAILER_AUTOCONFIRM: "true"
+      GOTRUE_SITE_URL: ${APP_PUBLIC_URL}
+      GOTRUE_URI_ALLOW_LIST: ${APP_PUBLIC_URL}
+      GOTRUE_LOG_LEVEL: warn
+    ports:
+      - "5435:9999"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9999/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks: [ubii-sbx-net]
+
+  # --------------------------------------------------------------- RPC
+  postgrest:
+    image: public.ecr.aws/supabase/postgrest:v14.14
+    container_name: ubii-sbx-postgrest
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${POSTGRES_PASSWORD}@postgres:5432/postgres
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: ${SUPABASE_JWT_SECRET}
+      PGRST_APP_SETTINGS_JWT_SECRET: ${SUPABASE_JWT_SECRET}
+      PGRST_API_PORT: "3000"
+    ports:
+      - "3001:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks: [ubii-sbx-net]
+
+  # ----------------------------------------------------------- Realtime
+  realtime:
+    image: public.ecr.aws/supabase/realtime:v2.34.53
+    container_name: ubii-sbx-realtime
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://supabase_admin:${POSTGRES_PASSWORD}@postgres:5432/postgres
+      SECRET_KEY_BASE: ${REALTIME_SECRET_KEY}
+      API_JWT_SECRET: ${SUPABASE_JWT_SECRET}
+      DB_AFTER_CONNECT_QUERY: "SET search_path TO _realtime"
+      APP_NAME: realtime
+      SEED_SELF_HOST: "true"
+      RUN_JANITOR: "true"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:4000/ || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks: [ubii-sbx-net]
+
+
+  # ------------------------------------------------------------- Backend
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    container_name: ubii-sbx-backend
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      postgres:
+        condition: service_healthy
+      gotrue:
+        condition: service_started
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/postgres
+      SUPABASE_URL: http://gotrue:9999
+      SUPABASE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL}
+      SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY}
+      SUPABASE_JWT_SECRET: ${SUPABASE_JWT_SECRET}
+      FRAPPE_URL: ${FRAPPE_URL:-http://frappe:8000}
+      FRAPPE_API_KEY: ${FRAPPE_API_KEY:-}
+      FRAPPE_API_SECRET: ${FRAPPE_API_SECRET:-}
+      SMTP_HOST: ${SMTP_HOST:-localhost}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      EMAIL_FROM: ${EMAIL_FROM:-"Ubii Lending <notificaciones@ubii.dev>"}
+      CORS_ORIGIN: ${APP_PUBLIC_URL},http://localhost:8081,http://127.0.0.1:8081
+      BCV_FALLBACK_RATE: ${BCV_FALLBACK_RATE:-45.85}
+      # El backend esta detras del nginx de la PWA: sin esto, `req.ip` es
+      # siempre la IP del proxy y el rate limiting trata a todos como uno.
+      TRUST_PROXY_HOPS: "1"
+    ports:
+      - "4000:4000"
+    networks: [ubii-sbx-net]
+
+  # ---------------------------------------------------------------- PWA
+  pwa:
+    build:
+      context: ../ubii-lending-pwa
+      dockerfile: Dockerfile
+      args:
+        VITE_SUPABASE_URL: ${SUPABASE_PUBLIC_URL}
+        VITE_SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY}
+        # Ruta relativa: el nginx de la PWA hace de proxy hacia el backend.
+        # Evita CORS y hace que el bundle no dependa del dominio.
+        VITE_BACKEND_API_URL: /api
+    container_name: ubii-sbx-pwa
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      backend:
+        condition: service_started
+    ports:
+      - "8081:80"
+    networks: [ubii-sbx-net]
+
+networks:
+  ubii-sbx-net:
+    driver: bridge
+
+volumes:
+  postgres-sbx-data:

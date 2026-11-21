@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { X, Zap, ShieldCheck, Check, Sparkles, AlertCircle, Building2, Plus, Smartphone } from 'lucide-react';
 import { UserCreditProfile, BankAccount } from '../types';
-import { apiService } from '../services/apiService';
+import { apiService, type LoanQuote } from '../services/apiService';
 import { BankAccountModal } from './BankAccountModal';
 
 interface LoanSimulatorModalProps {
@@ -54,21 +54,51 @@ export const LoanSimulatorModal: React.FC<LoanSimulatorModalProps> = ({
     loadBankAccounts();
   }, [loadBankAccounts]);
 
-  // Financial calculations aligned with Gamified Tier Matrix
-  const getInterestRate = () => {
-    switch (user.tier) {
-      case 'bronce': return 0.00; // 0% Promocional para nivel Semilla
-      case 'plata': return 0.035;  // 3.5%
-      case 'oro': return 0.020;    // 2.0%
-      case 'platino': return 0.010;// 1.0%
-      default: return 0.00;
-    }
-  };
+  // ------------------------------------------------------------------
+  // Plan de pagos: lo PIDE al backend, no lo calcula.
+  //
+  // Antes esta PWA aplicaba su propia formula
+  // (`amount * rate * (weeks/4)`) mientras la base de datos aplicaba otra
+  // (`amount * (1 + rate)`). Con un plazo de 8 semanas el simulador
+  // mostraba $13.38 y se cobraban $12.94: el prestatario veia una cuota
+  // y le cobraban otra.
+  //
+  // Ahora la unica formula esta en `public.calculate_ubii_loan_terms()`,
+  // en la base de datos, y la PWA solo la muestra.
+  // ------------------------------------------------------------------
+  const [quote, setQuote] = useState<LoanQuote | null>(null);
+  const [isQuoting, setIsQuoting] = useState<boolean>(false);
 
-  const interestRate = getInterestRate();
-  const totalInterest = selectedAmount * interestRate * (termWeeks / 4);
-  const totalToPay = selectedAmount + totalInterest;
-  const weeklyInstallment = totalToPay / termWeeks;
+  useEffect(() => {
+    if (!isOpen) return;
+
+    let cancelled = false;
+    setIsQuoting(true);
+
+    apiService
+      .getLoanQuote({ amount: selectedAmount, termWeeks })
+      .then((q) => {
+        if (!cancelled) setQuote(q);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setQuote(null);
+          setError(err.message || 'No se pudo calcular el plan de pagos.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsQuoting(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, selectedAmount, termWeeks]);
+
+  const interestRate = quote?.interestRate ?? 0;
+  const totalInterest = quote?.totalInterest ?? 0;
+  const totalToPay = quote?.totalAmount ?? selectedAmount;
+  const weeklyInstallment = quote?.weeklyInstallment ?? 0;
 
   const handleApply = async () => {
     if (bankAccounts.length === 0 || !selectedBankId) {
