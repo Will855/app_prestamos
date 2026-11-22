@@ -22,8 +22,9 @@ import {
   type QueuedOperation,
 } from './localDb';
 import { supabase } from './supabaseClient';
+import { resolveBackendUrl } from './config';
 
-const BACKEND_URL = import.meta.env.VITE_BACKEND_API_URL || 'http://localhost:4000/api';
+const BACKEND_URL = resolveBackendUrl();
 
 /** Notifica a la UI cuando cambia el estado de la cola. */
 type QueueListener = (pending: number, failed: number) => void;

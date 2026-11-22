@@ -9,6 +9,7 @@
  * encolan la operacion y la reintentan con backoff.
  */
 import { supabase } from './supabaseClient';
+import { resolveBackendUrl } from './config';
 import {
   db,
   readSnapshot,
@@ -17,7 +18,7 @@ import {
   type CachedBorrowerDetail,
 } from './localDb';
 
-const BACKEND_URL = import.meta.env.VITE_BACKEND_API_URL || 'http://localhost:4000/api';
+const BACKEND_URL = resolveBackendUrl();
 
 // ------------------------------------------------------------------ tipos
 

@@ -178,9 +178,16 @@ services:
     build:
       context: ./pwa
       dockerfile: Dockerfile
+      args:
+        VITE_SUPABASE_URL: ${SUPABASE_PUBLIC_URL}
+        VITE_SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY}
+        VITE_BACKEND_API_URL: /api
     container_name: ubii-pwa
     restart: unless-stopped
     logging: *default-logging
+    depends_on:
+      backend:
+        condition: service_started
     networks: [ubii-net]
 
   # ------------------------------------------------------------- Frappe
