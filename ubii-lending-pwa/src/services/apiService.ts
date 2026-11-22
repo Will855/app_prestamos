@@ -1,6 +1,7 @@
 import { supabase } from './supabaseClient';
+import { resolveBackendUrl } from './config';
 
-const BACKEND_URL = import.meta.env.VITE_BACKEND_API_URL || 'http://localhost:4000/api';
+const BACKEND_URL = resolveBackendUrl();
 
 /**
  * Wrapper de fetch que adjunta el access token de la sesion de Supabase.
