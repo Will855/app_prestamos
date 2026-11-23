@@ -228,17 +228,31 @@ for f in "${files[@]}"; do
     version="$(basename "$f" .sql)"
     sum="$(checksum_of "$f")"
 
-    if [ -n "$FORCE_VERSION" ] && [ "$version" != "$FORCE_VERSION" ]; then
-        continue
+    v_num="${version%%_*}"
+
+    if [ -n "$FORCE_VERSION" ]; then
+        if [[ "$FORCE_VERSION" =~ ^[0-9]+$ ]]; then
+            if [ "$((10#$v_num))" -ne "$((10#$FORCE_VERSION))" ]; then
+                continue
+            fi
+        elif [ "$version" != "$FORCE_VERSION" ]; then
+            continue
+        fi
     fi
 
     # `--until` corta el recorrido: solo se aplican las versiones que
     # ordenan antes o igual que la indicada.
-    if [ -n "$UNTIL_VERSION" ] && [ "$version" \> "$UNTIL_VERSION" ]; then
-        break
+    if [ -n "$UNTIL_VERSION" ]; then
+        if [[ "$UNTIL_VERSION" =~ ^[0-9]+$ ]]; then
+            if [ "$((10#$v_num))" -gt "$((10#$UNTIL_VERSION))" ]; then
+                break
+            fi
+        elif [ "$version" \> "$UNTIL_VERSION" ]; then
+            break
+        fi
     fi
 
-    if [ -n "$FORCE_VERSION" ] && [ "$version" = "$FORCE_VERSION" ]; then
+    if [ -n "$FORCE_VERSION" ]; then
         echo "   -> $version (forzada: se reaplica)"
     else
         already="$(psql_q "SELECT 1 FROM public.ubii_schema_migrations WHERE version = '$version';")"
