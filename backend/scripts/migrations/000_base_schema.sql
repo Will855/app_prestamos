@@ -38,6 +38,34 @@
 BEGIN;
 
 -- ----------------------------------------------------------------------------
+-- 0. Schema auth
+--
+-- Las policies de RLS de Ubii usan `auth.uid()` y `auth.role()`. Sin el
+-- schema `auth` la sentencia falla con "schema auth does not exist".
+--
+-- La imagen de Postgres de Supabase lo crea al inicializar el volumen, pero
+-- solo si /docker-entrypoint-initdb.d no esta tapado. Si el volumen ya
+-- existia (por ejemplo en la VM), el arranque no lo crea y el base falla.
+-- Aqui se garantiza.
+-- ----------------------------------------------------------------------------
+
+CREATE SCHEMA IF NOT EXISTS auth;
+
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'supabase_auth_admin') THEN
+        GRANT USAGE ON SCHEMA auth TO supabase_auth_admin;
+        GRANT ALL   ON SCHEMA auth TO supabase_auth_admin;
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+        GRANT USAGE ON SCHEMA auth TO service_role;
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'postgres') THEN
+        GRANT USAGE ON SCHEMA auth TO postgres;
+    END IF;
+END $$;
+
+-- ----------------------------------------------------------------------------
 -- 1. Tablas
 -- ----------------------------------------------------------------------------
 
@@ -58,7 +86,7 @@ CREATE TABLE IF NOT EXISTS public.ubii_audit_logs (
 );
 
 
-ALTER TABLE public.ubii_audit_logs OWNER TO postgres;
+
 
 CREATE TABLE IF NOT EXISTS public.ubii_bank_accounts (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -80,7 +108,7 @@ CREATE TABLE IF NOT EXISTS public.ubii_bank_accounts (
 );
 
 
-ALTER TABLE public.ubii_bank_accounts OWNER TO postgres;
+
 
 CREATE TABLE IF NOT EXISTS public.ubii_binance_orders (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -109,7 +137,7 @@ CREATE TABLE IF NOT EXISTS public.ubii_binance_orders (
 );
 
 
-ALTER TABLE public.ubii_binance_orders OWNER TO postgres;
+
 
 CREATE TABLE IF NOT EXISTS public.ubii_branches (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -124,7 +152,7 @@ CREATE TABLE IF NOT EXISTS public.ubii_branches (
 );
 
 
-ALTER TABLE public.ubii_branches OWNER TO postgres;
+
 
 CREATE TABLE IF NOT EXISTS public.ubii_credit_lines (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -146,7 +174,7 @@ CREATE TABLE IF NOT EXISTS public.ubii_credit_lines (
 );
 
 
-ALTER TABLE public.ubii_credit_lines OWNER TO postgres;
+
 
 CREATE TABLE IF NOT EXISTS public.ubii_installments (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -163,7 +191,7 @@ CREATE TABLE IF NOT EXISTS public.ubii_installments (
 );
 
 
-ALTER TABLE public.ubii_installments OWNER TO postgres;
+
 
 CREATE TABLE IF NOT EXISTS public.ubii_kyc_verifications (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -188,7 +216,7 @@ CREATE TABLE IF NOT EXISTS public.ubii_kyc_verifications (
 );
 
 
-ALTER TABLE public.ubii_kyc_verifications OWNER TO postgres;
+
 
 CREATE TABLE IF NOT EXISTS public.ubii_loans (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -220,7 +248,7 @@ CREATE TABLE IF NOT EXISTS public.ubii_loans (
 );
 
 
-ALTER TABLE public.ubii_loans OWNER TO postgres;
+
 
 CREATE TABLE IF NOT EXISTS public.ubii_notifications (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -237,7 +265,7 @@ CREATE TABLE IF NOT EXISTS public.ubii_notifications (
 );
 
 
-ALTER TABLE public.ubii_notifications OWNER TO postgres;
+
 
 CREATE TABLE IF NOT EXISTS public.ubii_otp_verifications (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -250,7 +278,7 @@ CREATE TABLE IF NOT EXISTS public.ubii_otp_verifications (
 );
 
 
-ALTER TABLE public.ubii_otp_verifications OWNER TO postgres;
+
 
 CREATE TABLE IF NOT EXISTS public.ubii_payment_requests (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -273,7 +301,7 @@ CREATE TABLE IF NOT EXISTS public.ubii_payment_requests (
 );
 
 
-ALTER TABLE public.ubii_payment_requests OWNER TO postgres;
+
 
 CREATE TABLE IF NOT EXISTS public.ubii_payments (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -296,7 +324,7 @@ CREATE TABLE IF NOT EXISTS public.ubii_payments (
 );
 
 
-ALTER TABLE public.ubii_payments OWNER TO postgres;
+
 
 CREATE TABLE IF NOT EXISTS public.ubii_profiles (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -324,7 +352,7 @@ CREATE TABLE IF NOT EXISTS public.ubii_profiles (
 );
 
 
-ALTER TABLE public.ubii_profiles OWNER TO postgres;
+
 
 CREATE TABLE IF NOT EXISTS public.ubii_staff (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -347,7 +375,7 @@ CREATE TABLE IF NOT EXISTS public.ubii_staff (
 );
 
 
-ALTER TABLE public.ubii_staff OWNER TO postgres;
+
 
 CREATE TABLE IF NOT EXISTS public.ubii_staff_sessions (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -363,7 +391,7 @@ CREATE TABLE IF NOT EXISTS public.ubii_staff_sessions (
 );
 
 
-ALTER TABLE public.ubii_staff_sessions OWNER TO postgres;
+
 
 CREATE TABLE IF NOT EXISTS public.ubii_system_settings (
     key character varying(50) NOT NULL,
@@ -374,7 +402,7 @@ CREATE TABLE IF NOT EXISTS public.ubii_system_settings (
 );
 
 
-ALTER TABLE public.ubii_system_settings OWNER TO postgres;
+
 
 CREATE TABLE IF NOT EXISTS public.ubii_transactions (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -389,7 +417,7 @@ CREATE TABLE IF NOT EXISTS public.ubii_transactions (
 );
 
 
-ALTER TABLE public.ubii_transactions OWNER TO postgres;
+
 
 CREATE TABLE IF NOT EXISTS public.ubii_transfers (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -412,7 +440,7 @@ CREATE TABLE IF NOT EXISTS public.ubii_transfers (
 );
 
 
-ALTER TABLE public.ubii_transfers OWNER TO postgres;
+
 
 
 -- ----------------------------------------------------------------------------
@@ -800,7 +828,7 @@ CREATE OR REPLACE VIEW public.v_ubii_staff_directory AS
      LEFT JOIN public.ubii_branches b ON ((b.id = s.branch_id)));
 
 
-ALTER VIEW public.v_ubii_staff_directory OWNER TO postgres;
+
 
 
 -- ----------------------------------------------------------------------------
@@ -988,6 +1016,23 @@ CREATE POLICY "Users can view transfers where sender or recipient" ON public.ubi
 -- asi estas no dependen entre si en el orden.
 -- ----------------------------------------------------------------------------
 
+
+DO $$
+DECLARE
+    r RECORD;
+BEGIN
+    FOR r IN
+        SELECT p.oid::regprocedure AS sig
+          FROM pg_proc p
+          JOIN pg_namespace n ON n.oid = p.pronamespace
+         WHERE n.nspname = 'public'
+           AND p.proname IN ('add_ubii_bank_account', 'approve_ubii_kyc', 'approve_ubii_payment', 'create_ubii_binance_order', 'create_ubii_notification', 'create_ubii_payment_request', 'fulfill_ubii_payment_request', 'get_bcv_rate', 'get_system_setting', 'get_ubii_notifications', 'get_ubii_staff_portfolio', 'get_ubii_user_data', 'log_ubii_audit', 'lookup_ubii_login', 'lookup_ubii_login_email', 'mark_notifications_read', 'pay_ubii_installment', 'record_ubii_field_collection', 'register_ubii_user', 'reject_ubii_kyc', 'report_ubii_payment', 'request_ubii_loan', 'request_ubii_loan_staff', 'send_ubii_otp', 'submit_ubii_kyc', 'transfer_ubii_balance', 'update_bcv_rate', 'verify_ubii_otp')
+    LOOP
+        EXECUTE 'DROP FUNCTION ' || r.sig;
+    END LOOP;
+END $$;
+
+
 CREATE FUNCTION public.add_ubii_bank_account(p_profile_id uuid, p_bank_code character varying, p_bank_name character varying, p_account_number character varying, p_account_type character varying DEFAULT 'pago_movil'::character varying, p_phone character varying DEFAULT NULL::character varying, p_cedula_type character varying DEFAULT 'V'::character varying, p_cedula_number character varying DEFAULT ''::character varying, p_is_default boolean DEFAULT false) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
     AS $$
@@ -1048,7 +1093,7 @@ END;
 $$;
 
 
-ALTER FUNCTION public.add_ubii_bank_account(p_profile_id uuid, p_bank_code character varying, p_bank_name character varying, p_account_number character varying, p_account_type character varying, p_phone character varying, p_cedula_type character varying, p_cedula_number character varying, p_is_default boolean) OWNER TO postgres;
+
 
 CREATE FUNCTION public.approve_ubii_kyc(p_profile_id uuid, p_notes text DEFAULT 'Aprobado manualmente por analista de cumplimiento'::text, p_reviewer_id uuid DEFAULT NULL::uuid, p_risk_score integer DEFAULT 10) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1135,7 +1180,7 @@ END;
 $_$;
 
 
-ALTER FUNCTION public.approve_ubii_kyc(p_profile_id uuid, p_notes text, p_reviewer_id uuid, p_risk_score integer) OWNER TO postgres;
+
 
 CREATE FUNCTION public.approve_ubii_payment(p_payment_id uuid, p_reviewer_id uuid DEFAULT NULL::uuid) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1405,7 +1450,7 @@ END;
 $_$;
 
 
-ALTER FUNCTION public.approve_ubii_payment(p_payment_id uuid, p_reviewer_id uuid) OWNER TO postgres;
+
 
 CREATE FUNCTION public.create_ubii_binance_order(p_profile_id uuid, p_order_type character varying, p_amount numeric, p_currency character varying DEFAULT 'USDT'::character varying, p_loan_id uuid DEFAULT NULL::uuid, p_installment_id uuid DEFAULT NULL::uuid, p_merchant_trade_no character varying DEFAULT NULL::character varying, p_prepay_id character varying DEFAULT NULL::character varying, p_qr_content text DEFAULT NULL::text, p_qr_image_url text DEFAULT NULL::text, p_checkout_url text DEFAULT NULL::text) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1475,7 +1520,7 @@ END;
 $$;
 
 
-ALTER FUNCTION public.create_ubii_binance_order(p_profile_id uuid, p_order_type character varying, p_amount numeric, p_currency character varying, p_loan_id uuid, p_installment_id uuid, p_merchant_trade_no character varying, p_prepay_id character varying, p_qr_content text, p_qr_image_url text, p_checkout_url text) OWNER TO postgres;
+
 
 CREATE FUNCTION public.create_ubii_notification(p_profile_id uuid, p_title character varying, p_body text, p_type character varying, p_metadata jsonb DEFAULT '{}'::jsonb) RETURNS uuid
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1506,7 +1551,7 @@ END;
 $$;
 
 
-ALTER FUNCTION public.create_ubii_notification(p_profile_id uuid, p_title character varying, p_body text, p_type character varying, p_metadata jsonb) OWNER TO postgres;
+
 
 CREATE FUNCTION public.create_ubii_payment_request(p_profile_id uuid, p_amount_usd numeric, p_concept text DEFAULT 'Cobro de fondos'::text, p_expires_in_minutes integer DEFAULT 1440) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1592,7 +1637,7 @@ END;
 $$;
 
 
-ALTER FUNCTION public.create_ubii_payment_request(p_profile_id uuid, p_amount_usd numeric, p_concept text, p_expires_in_minutes integer) OWNER TO postgres;
+
 
 CREATE FUNCTION public.fulfill_ubii_payment_request(p_request_id uuid, p_payer_profile_id uuid) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1740,7 +1785,7 @@ END;
 $_$;
 
 
-ALTER FUNCTION public.fulfill_ubii_payment_request(p_request_id uuid, p_payer_profile_id uuid) OWNER TO postgres;
+
 
 CREATE FUNCTION public.get_bcv_rate() RETURNS numeric
     LANGUAGE plpgsql STABLE
@@ -1761,7 +1806,7 @@ END;
 $$;
 
 
-ALTER FUNCTION public.get_bcv_rate() OWNER TO postgres;
+
 
 CREATE FUNCTION public.get_system_setting(p_key character varying) RETURNS jsonb
     LANGUAGE plpgsql STABLE
@@ -1778,7 +1823,7 @@ END;
 $$;
 
 
-ALTER FUNCTION public.get_system_setting(p_key character varying) OWNER TO postgres;
+
 
 CREATE FUNCTION public.get_ubii_notifications(p_profile_id uuid, p_limit integer DEFAULT 50, p_offset integer DEFAULT 0) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
@@ -1826,7 +1871,7 @@ END;
 $$;
 
 
-ALTER FUNCTION public.get_ubii_notifications(p_profile_id uuid, p_limit integer, p_offset integer) OWNER TO postgres;
+
 
 CREATE FUNCTION public.get_ubii_staff_portfolio(p_staff_id uuid) RETURNS jsonb
     LANGUAGE plpgsql STABLE
@@ -1870,7 +1915,7 @@ END;
 $$;
 
 
-ALTER FUNCTION public.get_ubii_staff_portfolio(p_staff_id uuid) OWNER TO postgres;
+
 
 CREATE FUNCTION public.get_ubii_user_data(p_auth_user_id uuid) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
@@ -2031,7 +2076,7 @@ END;
 $$;
 
 
-ALTER FUNCTION public.get_ubii_user_data(p_auth_user_id uuid) OWNER TO postgres;
+
 
 CREATE FUNCTION public.log_ubii_audit(p_action character varying, p_category character varying, p_performed_by uuid, p_target_profile_id uuid, p_entity_type character varying, p_entity_id uuid, p_old_values jsonb DEFAULT NULL::jsonb, p_new_values jsonb DEFAULT NULL::jsonb, p_metadata jsonb DEFAULT '{}'::jsonb, p_ip_address character varying DEFAULT NULL::character varying, p_user_agent text DEFAULT NULL::text) RETURNS uuid
     LANGUAGE plpgsql SECURITY DEFINER
@@ -2072,7 +2117,7 @@ END;
 $$;
 
 
-ALTER FUNCTION public.log_ubii_audit(p_action character varying, p_category character varying, p_performed_by uuid, p_target_profile_id uuid, p_entity_type character varying, p_entity_id uuid, p_old_values jsonb, p_new_values jsonb, p_metadata jsonb, p_ip_address character varying, p_user_agent text) OWNER TO postgres;
+
 
 CREATE FUNCTION public.lookup_ubii_login(p_identifier character varying) RETURNS TABLE(email character varying, phone character varying, full_name character varying)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -2097,7 +2142,7 @@ END;
 $$;
 
 
-ALTER FUNCTION public.lookup_ubii_login(p_identifier character varying) OWNER TO postgres;
+
 
 CREATE FUNCTION public.lookup_ubii_login_email(p_identifier character varying) RETURNS TABLE(email character varying)
     LANGUAGE plpgsql SECURITY DEFINER
@@ -2129,7 +2174,7 @@ END;
 $$;
 
 
-ALTER FUNCTION public.lookup_ubii_login_email(p_identifier character varying) OWNER TO postgres;
+
 
 CREATE FUNCTION public.mark_notifications_read(p_profile_id uuid, p_notification_ids uuid[] DEFAULT NULL::uuid[]) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
@@ -2157,7 +2202,7 @@ END;
 $$;
 
 
-ALTER FUNCTION public.mark_notifications_read(p_profile_id uuid, p_notification_ids uuid[]) OWNER TO postgres;
+
 
 CREATE FUNCTION public.pay_ubii_installment(p_loan_id uuid, p_installment_id uuid, p_payment_method character varying, p_reference_number character varying, p_bank_origin character varying DEFAULT 'Banesco'::character varying) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
@@ -2458,7 +2503,7 @@ END;
 $_$;
 
 
-ALTER FUNCTION public.pay_ubii_installment(p_loan_id uuid, p_installment_id uuid, p_payment_method character varying, p_reference_number character varying, p_bank_origin character varying) OWNER TO postgres;
+
 
 CREATE FUNCTION public.record_ubii_field_collection(p_payment_id uuid, p_staff_id uuid, p_amount numeric, p_method character varying DEFAULT 'efectivo_campo'::character varying, p_notes text DEFAULT NULL::text, p_reference character varying DEFAULT NULL::character varying) RETURNS jsonb
     LANGUAGE plpgsql
@@ -2498,7 +2543,7 @@ END;
 $$;
 
 
-ALTER FUNCTION public.record_ubii_field_collection(p_payment_id uuid, p_staff_id uuid, p_amount numeric, p_method character varying, p_notes text, p_reference character varying) OWNER TO postgres;
+
 
 CREATE FUNCTION public.register_ubii_user(p_auth_user_id uuid, p_cedula_type character varying, p_cedula_number character varying, p_first_name character varying, p_last_name character varying, p_phone character varying, p_email character varying, p_occupation character varying, p_monthly_income numeric, p_birth_date date, p_device_fingerprint character varying, p_ip_address character varying) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
@@ -2566,7 +2611,7 @@ END;
 $$;
 
 
-ALTER FUNCTION public.register_ubii_user(p_auth_user_id uuid, p_cedula_type character varying, p_cedula_number character varying, p_first_name character varying, p_last_name character varying, p_phone character varying, p_email character varying, p_occupation character varying, p_monthly_income numeric, p_birth_date date, p_device_fingerprint character varying, p_ip_address character varying) OWNER TO postgres;
+
 
 CREATE FUNCTION public.reject_ubii_kyc(p_profile_id uuid, p_reason text, p_reviewer_id uuid DEFAULT NULL::uuid) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
@@ -2633,7 +2678,7 @@ END;
 $$;
 
 
-ALTER FUNCTION public.reject_ubii_kyc(p_profile_id uuid, p_reason text, p_reviewer_id uuid) OWNER TO postgres;
+
 
 CREATE FUNCTION public.report_ubii_payment(p_loan_id uuid, p_installment_id uuid, p_reference_number character varying, p_bank_origin character varying DEFAULT 'Banesco'::character varying, p_amount numeric DEFAULT NULL::numeric, p_payment_method character varying DEFAULT 'pago_movil'::character varying) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
@@ -2796,7 +2841,7 @@ END;
 $$;
 
 
-ALTER FUNCTION public.report_ubii_payment(p_loan_id uuid, p_installment_id uuid, p_reference_number character varying, p_bank_origin character varying, p_amount numeric, p_payment_method character varying) OWNER TO postgres;
+
 
 CREATE FUNCTION public.request_ubii_loan(p_profile_id uuid, p_amount numeric, p_term_weeks integer DEFAULT 4, p_bank_account_id uuid DEFAULT NULL::uuid, p_disbursement_method character varying DEFAULT 'pago_movil'::character varying, p_disbursement_bank character varying DEFAULT NULL::character varying) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
@@ -3019,7 +3064,7 @@ END;
 $_$;
 
 
-ALTER FUNCTION public.request_ubii_loan(p_profile_id uuid, p_amount numeric, p_term_weeks integer, p_bank_account_id uuid, p_disbursement_method character varying, p_disbursement_bank character varying) OWNER TO postgres;
+
 
 CREATE FUNCTION public.request_ubii_loan(p_profile_id uuid, p_amount numeric, p_term_weeks integer DEFAULT 4, p_disbursement_method character varying DEFAULT 'pago_movil'::character varying, p_disbursement_bank character varying DEFAULT '0102'::character varying, p_disbursement_phone character varying DEFAULT NULL::character varying) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
@@ -3154,7 +3199,7 @@ END;
 $_$;
 
 
-ALTER FUNCTION public.request_ubii_loan(p_profile_id uuid, p_amount numeric, p_term_weeks integer, p_disbursement_method character varying, p_disbursement_bank character varying, p_disbursement_phone character varying) OWNER TO postgres;
+
 
 CREATE FUNCTION public.request_ubii_loan_staff(p_profile_id uuid, p_amount numeric, p_term_weeks integer, p_bank_account_id uuid, p_disbursement_method character varying DEFAULT 'pago_movil'::character varying, p_disbursement_bank character varying DEFAULT '0102'::character varying, p_staff_id uuid DEFAULT NULL::uuid, p_assigned_by uuid DEFAULT NULL::uuid, p_channel character varying DEFAULT 'pago_movil'::character varying, p_idempotency_key character varying DEFAULT NULL::character varying) RETURNS jsonb
     LANGUAGE plpgsql
@@ -3292,7 +3337,7 @@ END;
 $_$;
 
 
-ALTER FUNCTION public.request_ubii_loan_staff(p_profile_id uuid, p_amount numeric, p_term_weeks integer, p_bank_account_id uuid, p_disbursement_method character varying, p_disbursement_bank character varying, p_staff_id uuid, p_assigned_by uuid, p_channel character varying, p_idempotency_key character varying) OWNER TO postgres;
+
 
 CREATE FUNCTION public.send_ubii_otp(p_identifier character varying) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
@@ -3357,7 +3402,7 @@ END;
 $_$;
 
 
-ALTER FUNCTION public.send_ubii_otp(p_identifier character varying) OWNER TO postgres;
+
 
 CREATE FUNCTION public.submit_ubii_kyc(p_profile_id uuid, p_document_photo text, p_selfie_photo text, p_ip_address character varying, p_device_fingerprint character varying, p_cne_match boolean) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
@@ -3434,7 +3479,7 @@ END;
 $$;
 
 
-ALTER FUNCTION public.submit_ubii_kyc(p_profile_id uuid, p_document_photo text, p_selfie_photo text, p_ip_address character varying, p_device_fingerprint character varying, p_cne_match boolean) OWNER TO postgres;
+
 
 CREATE FUNCTION public.transfer_ubii_balance(p_sender_profile_id uuid, p_recipient_identifier character varying, p_amount_usd numeric, p_note text DEFAULT NULL::text, p_idempotency_key character varying DEFAULT NULL::character varying) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
@@ -3741,7 +3786,7 @@ END;
 $_$;
 
 
-ALTER FUNCTION public.transfer_ubii_balance(p_sender_profile_id uuid, p_recipient_identifier character varying, p_amount_usd numeric, p_note text, p_idempotency_key character varying) OWNER TO postgres;
+
 
 CREATE FUNCTION public.update_bcv_rate(p_rate numeric, p_admin_id uuid DEFAULT NULL::uuid) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
@@ -3794,7 +3839,7 @@ END;
 $$;
 
 
-ALTER FUNCTION public.update_bcv_rate(p_rate numeric, p_admin_id uuid) OWNER TO postgres;
+
 
 CREATE FUNCTION public.verify_ubii_otp(p_identifier character varying, p_code character varying) RETURNS jsonb
     LANGUAGE plpgsql SECURITY DEFINER
@@ -3884,7 +3929,6 @@ END;
 $$;
 
 
-ALTER FUNCTION public.verify_ubii_otp(p_identifier character varying, p_code character varying) OWNER TO postgres;
 
 SET default_tablespace = '';
 
@@ -4158,19 +4202,54 @@ BEGIN
 END $$;
 
 -- ----------------------------------------------------------------------------
--- 9. Defaults de permisos
+-- 9. Propiedad y defaults de permisos
 --
--- `ALTER DEFAULT PRIVILEGES` cubre los objetos que se creen despues (por
--- ejemplo `ubii_lending_rules` en 011): sin esto, una tabla nueva nace
--- sin permisos para `authenticated` y `service_role` y el backend deja de
--- poder leerla.
+-- El dump original fijaba el propietario en el rol `postgres`. Ese rol NO
+-- existe en la imagen oficial de Supabase (el superusuario es
+-- `supabase_admin`) y la sentencia abortaba la migracion con
+-- "role postgres does not exist".
+--
+-- Aqui la propiedad se asigna al rol que ejecuta este base, y los
+-- `ALTER DEFAULT PRIVILEGES` se aplican a ese mismo rol: asi los objetos
+-- que se creen despues (por ejemplo `ubii_lending_rules` en 011) nacen con
+-- permisos para `authenticated` y `service_role` y el backend puede
+-- leerlos.
 -- ----------------------------------------------------------------------------
 
-ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON TABLES TO authenticated;
-ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON TABLES TO service_role;
-ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON SEQUENCES TO authenticated;
-ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON SEQUENCES TO service_role;
-ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON FUNCTIONS TO authenticated;
-ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT ALL ON FUNCTIONS TO service_role;
+DO $$
+DECLARE
+    v_owner TEXT := current_user;
+BEGIN
+    EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT ALL ON TABLES TO authenticated', v_owner);
+    EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT ALL ON TABLES TO service_role', v_owner);
+    EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT ALL ON SEQUENCES TO authenticated', v_owner);
+    EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT ALL ON SEQUENCES TO service_role', v_owner);
+    EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT ALL ON FUNCTIONS TO authenticated', v_owner);
+    EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT ALL ON FUNCTIONS TO service_role', v_owner);
+END $$;
+
+-- El propietario de cada tabla de Ubii: el rol que ejecuta el base. Se hace
+-- al final, cuando todas las tablas ya existen.
+DO $$
+DECLARE
+    v_owner TEXT := current_user;
+    r RECORD;
+BEGIN
+    FOR r IN
+        SELECT c.relname
+          FROM pg_class c
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'public'
+           AND c.relkind = 'r'
+           AND c.relname LIKE 'ubii_%'
+    LOOP
+        EXECUTE format('ALTER TABLE public.%I OWNER TO %I', r.relname, v_owner);
+    END LOOP;
+
+    -- La vista del directorio de personal tambien.
+    IF to_regclass('public.v_ubii_staff_directory') IS NOT NULL THEN
+        EXECUTE format('ALTER VIEW public.v_ubii_staff_directory OWNER TO %I', v_owner);
+    END IF;
+END $$;
 
 COMMIT;

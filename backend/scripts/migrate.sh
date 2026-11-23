@@ -27,10 +27,27 @@
 # Es idempotente: correrlo tres veces seguidas no cambia nada.
 #
 # Uso:
-#   ./migrate.sh                       # usa las variables de entorno
+#   ./migrate.sh                       # aplica todo lo pendiente
 #   ./migrate.sh --status              # solo muestra el estado
 #   ./migrate.sh --dry-run             # muestra que aplicaria
+#   ./migrate.sh --until VERSION       # aplica solo hasta esa version
 #   ./migrate.sh --force VERSION       # reaplica una version concreta
+#
+# Por que existe `--until`:
+#   En una instalacion limpia, el orden correcto es:
+#       1. aplicar 000_base_schema
+#       2. cargar los datos (auth_users.sql + ubii_data.sql)
+#       3. aplicar 001..012
+#   Los datos son del esquema ANTERIOR a las migraciones (por ejemplo,
+#   ubii_installments no tiene la columna amount_due, que crea la 009 con
+#   NOT NULL y un backfill). Si las migraciones se aplicaran antes, el COPY
+#   de los datos fallaria con "null value in column amount_due".
+#
+#   Ejemplo:
+#       ./migrate.sh --until 000_base_schema
+#       psql -f auth_users.sql
+#       psql -f ubii_data.sql
+#       ./migrate.sh
 #
 # Variables de entorno:
 #   DATABASE_URL   URL de Postgres (tiene prioridad sobre las demas)
@@ -53,13 +70,15 @@ PSQL="${PSQL:-psql}"
 DRY_RUN=0
 STATUS_ONLY=0
 FORCE_VERSION=""
+UNTIL_VERSION=""
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --status)    STATUS_ONLY=1; shift ;;
         --dry-run)   DRY_RUN=1; shift ;;
+        --until)     UNTIL_VERSION="${2:?--until requiere el numero de version}"; shift 2 ;;
         --force)     FORCE_VERSION="${2:?--force requiere el numero de version}"; shift 2 ;;
-        -h|--help)   sed -n '2,45p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help)   sed -n '2,60p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Opcion desconocida: $1" >&2; exit 2 ;;
     esac
 done
@@ -211,6 +230,12 @@ for f in "${files[@]}"; do
 
     if [ -n "$FORCE_VERSION" ] && [ "$version" != "$FORCE_VERSION" ]; then
         continue
+    fi
+
+    # `--until` corta el recorrido: solo se aplican las versiones que
+    # ordenan antes o igual que la indicada.
+    if [ -n "$UNTIL_VERSION" ] && [ "$version" \> "$UNTIL_VERSION" ]; then
+        break
     fi
 
     if [ -n "$FORCE_VERSION" ] && [ "$version" = "$FORCE_VERSION" ]; then
