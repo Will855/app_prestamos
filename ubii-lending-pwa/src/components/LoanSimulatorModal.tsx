@@ -17,8 +17,6 @@ export const LoanSimulatorModal: React.FC<LoanSimulatorModalProps> = ({
   user,
   onSubmitLoan,
 }) => {
-  if (!isOpen) return null;
-
   const minAmount = 20;
   const maxAmount = Math.max(minAmount, user.availableLimit);
   const [selectedAmount, setSelectedAmount] = useState<number>(Math.min(100, maxAmount));
@@ -29,6 +27,15 @@ export const LoanSimulatorModal: React.FC<LoanSimulatorModalProps> = ({
   const [isAddBankOpen, setIsAddBankOpen] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [quote, setQuote] = useState<LoanQuote | null>(null);
+  const [isQuoting, setIsQuoting] = useState<boolean>(false);
+
+  // Resync selectedAmount and clear errors when opening modal
+  useEffect(() => {
+    if (!isOpen) return;
+    setSelectedAmount(Math.min(100, Math.max(minAmount, user.availableLimit)));
+    setError(null);
+  }, [isOpen, user.availableLimit, minAmount]);
 
   // Fetch registered bank accounts
   const loadBankAccounts = useCallback(async () => {
@@ -51,8 +58,9 @@ export const LoanSimulatorModal: React.FC<LoanSimulatorModalProps> = ({
   }, [user.id]);
 
   useEffect(() => {
+    if (!isOpen) return;
     loadBankAccounts();
-  }, [loadBankAccounts]);
+  }, [isOpen, loadBankAccounts]);
 
   // ------------------------------------------------------------------
   // Plan de pagos: lo PIDE al backend, no lo calcula.
@@ -66,9 +74,6 @@ export const LoanSimulatorModal: React.FC<LoanSimulatorModalProps> = ({
   // Ahora la unica formula esta en `public.calculate_ubii_loan_terms()`,
   // en la base de datos, y la PWA solo la muestra.
   // ------------------------------------------------------------------
-  const [quote, setQuote] = useState<LoanQuote | null>(null);
-  const [isQuoting, setIsQuoting] = useState<boolean>(false);
-
   useEffect(() => {
     if (!isOpen) return;
 
@@ -118,6 +123,8 @@ export const LoanSimulatorModal: React.FC<LoanSimulatorModalProps> = ({
   };
 
   const selectedAccount = bankAccounts.find((a) => a.id === selectedBankId);
+
+  if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm animate-fade-in">

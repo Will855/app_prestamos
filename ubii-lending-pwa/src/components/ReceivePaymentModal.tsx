@@ -16,7 +16,6 @@ export const ReceivePaymentModal: React.FC<ReceivePaymentModalProps> = ({
   user,
   bcvRate,
 }) => {
-  if (!isOpen) return null;
 
   const [activeTab, setActiveTab] = useState<'dynamic' | 'static'>('dynamic');
   const [customAmountUSD, setCustomAmountUSD] = useState<string>('10.00');
@@ -28,6 +27,7 @@ export const ReceivePaymentModal: React.FC<ReceivePaymentModalProps> = ({
 
   // Generate QR code data whenever amount or tab changes
   useEffect(() => {
+    if (!isOpen) return;    
     async function generateQr() {
       try {
         const payload = activeTab === 'dynamic'
@@ -90,6 +90,8 @@ export const ReceivePaymentModal: React.FC<ReceivePaymentModalProps> = ({
       );
     }
   };
+
+  if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm animate-fade-in">

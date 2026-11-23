@@ -31,7 +31,6 @@ export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
   reviewerId,
   reviewerName,
 }) => {
-  if (!isOpen) return null;
 
   const [activeTab, setActiveTab] = useState<'kyc' | 'payments'>('kyc');
 
@@ -80,6 +79,7 @@ export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
   }, []);
 
   useEffect(() => {
+    if (!isOpen) return;    
     loadKyc();
     loadPayments();
   }, [loadKyc, loadPayments]);
@@ -159,6 +159,8 @@ export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
       setProcessingId(null);
     }
   };
+
+  if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md animate-fade-in">

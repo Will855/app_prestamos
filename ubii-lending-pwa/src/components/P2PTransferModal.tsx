@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { X, Send, Search, CheckCircle2, AlertCircle, ArrowRight, Sparkles, User, RefreshCw } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { apiService, P2PRecipient } from '../services/apiService';
@@ -19,7 +19,6 @@ export const P2PTransferModal: React.FC<P2PTransferModalProps> = ({
   bcvRate,
   onTransferSuccess,
 }) => {
-  if (!isOpen) return null;
 
   const [identifier, setIdentifier] = useState('');
   const [recipient, setRecipient] = useState<P2PRecipient | null>(null);
@@ -120,6 +119,8 @@ export const P2PTransferModal: React.FC<P2PTransferModalProps> = ({
     resetForm();
     onClose();
   };
+
+  if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm animate-fade-in">

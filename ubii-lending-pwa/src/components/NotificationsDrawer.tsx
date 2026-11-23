@@ -15,7 +15,6 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
   profileId,
   onNotificationsUpdated,
 }) => {
-  if (!isOpen) return null;
 
   const [activeFilter, setActiveFilter] = useState<'all' | 'payments' | 'loans' | 'security'>('all');
   const [notifications, setNotifications] = useState<InAppNotification[]>([]);
@@ -40,6 +39,7 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
   }, [profileId, activeFilter]);
 
   useEffect(() => {
+    if (!isOpen) return;    
     loadNotifications();
   }, [loadNotifications]);
 
@@ -72,6 +72,8 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
         return <Zap className="w-4 h-4 text-amber-400" />;
     }
   };
+
+  if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-end bg-black/70 backdrop-blur-sm animate-fade-in">
