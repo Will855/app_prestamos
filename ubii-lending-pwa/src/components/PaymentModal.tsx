@@ -71,8 +71,6 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
   onConfirmPayment,
   onOpenBinancePay,
 }) => {
-  if (!isOpen || !installment) return null;
-
   const [paymentMethod, setPaymentMethod] = useState<'pago_movil' | 'binance_pay'>('pago_movil');
   const [bankOrigin, setBankOrigin] = useState<string>('Banesco Banco Universal');
   const [payerPhone, setPayerPhone] = useState<string>('');
@@ -98,15 +96,15 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
     phone: paymentDestination?.phone || '',
     account: paymentDestination?.accountNumber || '',
     rif: paymentDestination?.rif || '',
-    concept: `Cuota #${installment.number}`,
+    concept: `Cuota #${installment?.number ?? ''}`,
   };
 
   const hasDestination = Boolean(
     paymentDestination && (paymentDestination.phone || paymentDestination.accountNumber)
   );
 
-  const amountVES = installment.amount * bcvRate;
-  const isAlreadyUnderReview = installment.status === 'pending_review';
+  const amountVES = (installment?.amount ?? 0) * bcvRate;
+  const isAlreadyUnderReview = installment?.status === 'pending_review';
 
   const handleCopy = (key: string, text: string) => {
     navigator.clipboard.writeText(text);
@@ -164,6 +162,8 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
       setIsProcessing(false);
     }
   };
+
+  if (!isOpen || !installment) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm animate-fade-in">

@@ -31,8 +31,6 @@ export const BankAccountModal: React.FC<BankAccountModalProps> = ({
   user,
   onSuccess,
 }) => {
-  if (!isOpen) return null;
-
   const [destinationType, setDestinationType] = useState<'pago_movil' | 'corriente' | 'ahorro'>('pago_movil');
   const [selectedBankCode, setSelectedBankCode] = useState<string>('0102');
   const [phone, setPhone] = useState<string>(user.phone || '0412');
@@ -98,6 +96,8 @@ export const BankAccountModal: React.FC<BankAccountModalProps> = ({
       setIsSubmitting(false);
     }
   };
+
+  if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm animate-fade-in">

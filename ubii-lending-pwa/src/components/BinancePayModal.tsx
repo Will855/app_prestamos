@@ -22,8 +22,6 @@ export const BinancePayModal: React.FC<BinancePayModalProps> = ({
   onPaymentSuccess,
   onPayoutSuccess,
 }) => {
-  if (!isOpen) return null;
-
   const [mode, setMode] = useState<'pay' | 'withdraw'>('pay');
 
   // Pay state
@@ -161,6 +159,8 @@ export const BinancePayModal: React.FC<BinancePayModalProps> = ({
     setWithdrawSuccess(null);
     onClose();
   };
+
+  if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
