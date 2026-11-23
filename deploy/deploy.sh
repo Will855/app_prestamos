@@ -52,22 +52,69 @@ case "$cmd" in
     echo ">> Levantando Postgres..."
     ssh_vm "cd ~/ubii && docker compose up -d postgres"
     echo ">> Esperando a que Postgres este listo..."
-    ssh_vm "cd ~/ubii && until docker compose exec -T postgres pg_isready -U postgres >/dev/null 2>&1; do sleep 2; done"
+    ssh_vm "cd ~/ubii && until docker compose exec -T postgres pg_isready -U supabase_admin >/dev/null 2>&1; do sleep 2; done"
 
     echo ">> Aplicando permisos de Supabase (init)..."
-    ssh_vm "cd ~/ubii && docker compose exec -T postgres psql -U postgres -d postgres < postgres-init/00-ubii-permissions.sql" || \
+    ssh_vm "cd ~/ubii && docker compose exec -T postgres psql -U supabase_admin -d postgres < postgres-init/00-ubii-permissions.sql" || \
       echo "   (si falla, el init ya se aplico en el primer arranque)"
 
-    echo ">> Restaurando schema de Ubii..."
-    ssh_vm "cd ~/ubii && docker compose exec -T postgres psql -U postgres -d postgres -v ON_ERROR_STOP=1 < dumps/ubii_schema.sql" || \
-      echo "   (el schema ya existe: se omite)"
+    echo ">> Sincronizando migraciones del repo..."
+    ssh_vm 'mkdir -p ~/ubii/migrations'
+    tar -C backend/scripts/migrations -cf - . \
+      | ssh -p "$VM_PORT" -o BatchMode=yes -o StrictHostKeyChecking=no "$VM_HOST" \
+          'cd ~/ubii && tar -C migrations -xf -'
+    ssh_vm "cd ~/ubii && docker compose exec -T postgres bash -c 'rm -rf /tmp/migrations && mkdir -p /tmp/migrations' && docker compose cp migrations/. postgres:/tmp/migrations/"
 
-    echo ">> Restaurando datos de Ubii..."
-    ssh_vm "cd ~/ubii && docker compose exec -T postgres psql -U postgres -d postgres -v ON_ERROR_STOP=1 < dumps/ubii_data.sql"
+    # El orden importa:
+    #   1. esquema base (000)
+    #   2. datos (el dump es del esquema ANTERIOR a las migraciones: si se
+    #      aplicaran las migraciones antes, el COPY de ubii_installments
+    #      fallaria con "null value in column amount_due")
+    #   3. migraciones 001..012
+    echo ">> Aplicando el esquema base (000)..."
+    ssh_vm "cd ~/ubii && docker compose exec -T postgres bash -s" <<'REMOTE'
+set -uo pipefail
+export PGPASSWORD="${POSTGRES_PASSWORD:-}"
+export PGHOST=localhost PGPORT=5432 PGDATABASE=postgres
+for u in supabase_admin postgres; do
+    psql -U "$u" -c 'SELECT 1' >/dev/null 2>&1 && { export PGUSER="$u"; break; }
+done
+bash /tmp/migrations/migrate.sh --until 000_base_schema
+REMOTE
 
     echo ">> Restaurando usuarios de Auth..."
-    ssh_vm "cd ~/ubii && docker compose exec -T postgres psql -U postgres -d postgres -v ON_ERROR_STOP=1 < dumps/auth_users.sql" || \
-      echo "   (usuarios ya existentes: se omite)"
+    ssh_vm "cd ~/ubii && docker compose exec -T postgres bash -c 'rm -rf /tmp/dumps && mkdir -p /tmp/dumps' && docker compose cp dumps/. postgres:/tmp/dumps/"
+    ssh_vm "cd ~/ubii && docker compose exec -T postgres bash -s" <<'REMOTE'
+set -uo pipefail
+export PGPASSWORD="${POSTGRES_PASSWORD:-}"
+export PGHOST=localhost PGPORT=5432 PGDATABASE=postgres
+for u in supabase_admin postgres; do
+    psql -U "$u" -c 'SELECT 1' >/dev/null 2>&1 && { export PGUSER="$u"; break; }
+done
+psql -U "$PGUSER" -d postgres -q -v ON_ERROR_STOP=1 -f /tmp/dumps/auth_users.sql
+REMOTE
+
+    echo ">> Restaurando datos de Ubii..."
+    ssh_vm "cd ~/ubii && docker compose exec -T postgres bash -s" <<'REMOTE'
+set -uo pipefail
+export PGPASSWORD="${POSTGRES_PASSWORD:-}"
+export PGHOST=localhost PGPORT=5432 PGDATABASE=postgres
+for u in supabase_admin postgres; do
+    psql -U "$u" -c 'SELECT 1' >/dev/null 2>&1 && { export PGUSER="$u"; break; }
+done
+psql -U "$PGUSER" -d postgres -q -v ON_ERROR_STOP=1 -f /tmp/dumps/ubii_data.sql
+REMOTE
+
+    echo ">> Aplicando las migraciones 001..012..."
+    ssh_vm "cd ~/ubii && docker compose exec -T postgres bash -s" <<'REMOTE'
+set -uo pipefail
+export PGPASSWORD="${POSTGRES_PASSWORD:-}"
+export PGHOST=localhost PGPORT=5432 PGDATABASE=postgres
+for u in supabase_admin postgres; do
+    psql -U "$u" -c 'SELECT 1' >/dev/null 2>&1 && { export PGUSER="$u"; break; }
+done
+bash /tmp/migrations/migrate.sh
+REMOTE
 
     echo ">> Base de datos restaurada."
     ;;
