@@ -60,7 +60,7 @@ case "$cmd" in
 
     echo ">> Sincronizando migraciones del repo..."
     ssh_vm 'mkdir -p ~/ubii/migrations'
-    tar -C backend/scripts/migrations -cf - . \
+    tar -C backend/scripts -cf - migrate.sh -C migrations . \
       | ssh -p "$VM_PORT" -o BatchMode=yes -o StrictHostKeyChecking=no "$VM_HOST" \
           'cd ~/ubii && tar -C migrations -xf -'
     ssh_vm "cd ~/ubii && docker compose exec -T postgres bash -c 'rm -rf /tmp/migrations && mkdir -p /tmp/migrations' && docker compose cp migrations/. postgres:/tmp/migrations/"
@@ -148,7 +148,7 @@ REMOTE
     echo ">> Sincronizando migraciones con la VM..."
     # El runner y los .sql viven en el repo: se suben a ~/ubii/migrations.
     ssh_vm 'mkdir -p ~/ubii/migrations'
-    tar -C backend/scripts/migrations -cf - . \
+    tar -C backend/scripts -cf - migrate.sh -C migrations . \
       | ssh -p "$VM_PORT" -o BatchMode=yes -o StrictHostKeyChecking=no "$VM_HOST" \
           'cd ~/ubii && tar -C migrations -xf -'
     ssh_vm 'chmod +x ~/ubii/migrations/migrate.sh'
@@ -210,7 +210,14 @@ REMOTE
     echo ">> Creando prestamista: $email ($rol)"
 
     # El usuario debe existir en Supabase Auth con esa contraseña.
-    ssh_vm "cd ~/ubii && docker compose exec -T postgres psql -U postgres -d postgres -v ON_ERROR_STOP=1" <<SQL
+    ssh_vm "cd ~/ubii && docker compose exec -T postgres bash -s" <<REMOTE
+set -uo pipefail
+export PGPASSWORD="\${POSTGRES_PASSWORD:-}"
+export PGHOST=localhost PGPORT=5432 PGDATABASE=postgres
+for u in supabase_admin postgres; do
+    psql -U "\$u" -c 'SELECT 1' >/dev/null 2>&1 && { export PGUSER="\$u"; break; }
+done
+psql -U "\$PGUSER" -d postgres -v ON_ERROR_STOP=1 <<SQL
 \\set ON_ERROR_STOP on
 INSERT INTO public.ubii_branches (code, name, region)
 VALUES ('PRIN', 'Principal', 'Caracas')
@@ -223,6 +230,7 @@ FROM auth.users u
 WHERE u.email = '$email'
 ON CONFLICT (email) DO UPDATE SET full_name = EXCLUDED.full_name, role = EXCLUDED.role;
 SQL
+REMOTE
     echo ">> Prestamista creado."
     ;;
 
@@ -249,7 +257,7 @@ SQL
     ssh_vm "docker exec ubii-backend wget -qO- http://localhost:4000/health 2>/dev/null || echo 'sin respuesta'"
     echo
     echo "-- health de Postgres --"
-    ssh_vm "docker exec ubii-postgres pg_isready -U postgres"
+    ssh_vm "docker exec ubii-postgres pg_isready -U supabase_admin 2>/dev/null || docker exec ubii-postgres pg_isready -U postgres"
     echo "-- health de GoTrue --"
     ssh_vm "docker exec ubii-gotrue wget -qO- http://localhost:9999/health 2>/dev/null || echo 'sin respuesta'"
     ;;

@@ -31,7 +31,9 @@ echo ">> Superusuario: $PGUSER | directorio: $MIGRATIONS_DIR"
 bash "$MIGRATIONS_DIR/migrate.sh" "$@"
 salida=$?
 
-echo
-echo ">> Estado final:"
-bash "$MIGRATIONS_DIR/migrate.sh" --status
+if [ "${1:-}" != "--status" ]; then
+    echo
+    echo ">> Estado final:"
+    bash "$MIGRATIONS_DIR/migrate.sh" --status
+fi
 exit $salida
