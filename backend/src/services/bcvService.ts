@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { config } from '../config/env.js';
+import { pool } from '../config/db.js';
 
 interface CachedRate {
   rate: number;
@@ -96,7 +97,27 @@ export const bcvService = {
   },
 
   /**
-   * Cálculo transparente de IGTF (3%) para operaciones en divisas o criptoactivos
+   * Obtiene la alícuota de IGTF desde la tabla ubii_lending_rules ('igtf_rate').
+   * Si la BD no está disponible o la regla no existe, usa 3.00% como fallback seguro.
+   */
+  async getIgtfRate(): Promise<number> {
+    try {
+      const res = await pool.query<{ payload: { rate_percent?: number } }>(
+        "SELECT payload FROM public.ubii_lending_rules WHERE id = 'igtf_rate'"
+      );
+      const rate = res.rows[0]?.payload?.rate_percent;
+      if (typeof rate === 'number' && !isNaN(rate) && rate >= 0) {
+        return rate;
+      }
+    } catch (err: any) {
+      console.warn('[BCV Service] No se pudo leer igtf_rate desde ubii_lending_rules, usando fallback 3.0%:', err?.message);
+    }
+    return 3.0;
+  },
+
+  /**
+   * Cálculo transparente de IGTF para operaciones en divisas o criptoactivos.
+   * La alícuota se obtiene dinámicamente de ubii_lending_rules (fuente única de verdad).
    */
   async calculateIgtf(
     amountUSD: number,
@@ -105,8 +126,9 @@ export const bcvService = {
     const { rate: bcvRate, lastUpdated } = await this.getBcvRate();
     const isForeignCurrency = ['binance_usdt', 'usd_cash', 'zelle'].includes(paymentMethod);
 
-    const igtfPercentage = isForeignCurrency ? 3.0 : 0.0;
-    const igtfRate = isForeignCurrency ? 0.03 : 0.0;
+    const configuredIgtf = isForeignCurrency ? await this.getIgtfRate() : 0.0;
+    const igtfPercentage = configuredIgtf;
+    const igtfRate = igtfPercentage / 100.0;
     const igtfAmountUSD = Number((amountUSD * igtfRate).toFixed(2));
     const totalAmountUSD = Number((amountUSD + igtfAmountUSD).toFixed(2));
     const totalAmountVES = Number((totalAmountUSD * bcvRate).toFixed(2));
@@ -122,7 +144,7 @@ export const bcvService = {
       totalAmountVES,
       lastUpdatedBcv: lastUpdated,
       legalNote: isForeignCurrency
-        ? 'Aplica alícuota del 3% correspondiente a la Ley de Impuesto a las Grandes Transacciones Financieras (IGTF) en divisas/criptoactivos.'
+        ? `Aplica alícuota del ${igtfPercentage}% correspondiente a la Ley de Impuesto a las Grandes Transacciones Financieras (IGTF) en divisas/criptoactivos.`
         : 'Operación en Bolívares exenta de IGTF según providencia administrativa SENIAT.',
     };
   },
