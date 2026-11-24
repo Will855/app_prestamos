@@ -87,6 +87,9 @@ done
 bash /tmp/migrations/migrate.sh --until 000_base_schema
 REMOTE
 
+    echo ">> Levantando GoTrue para aplicar migraciones de Auth..."
+    ssh_vm "cd ~/ubii && docker compose up -d gotrue && sleep 6"
+
     echo ">> Restaurando usuarios de Auth..."
     ssh_vm "cd ~/ubii && docker compose exec -T postgres bash -c 'rm -rf /tmp/dumps && mkdir -p /tmp/dumps' && docker compose cp dumps/. postgres:/tmp/dumps/"
     ssh_vm "cd ~/ubii && docker compose exec -T postgres bash -s" <<'REMOTE'

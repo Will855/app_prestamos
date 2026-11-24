@@ -64,7 +64,13 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-MIGRATIONS_DIR="${MIGRATIONS_DIR:-$SCRIPT_DIR/migrations}"
+if [ -z "${MIGRATIONS_DIR:-}" ]; then
+    if [ -d "$SCRIPT_DIR/migrations" ]; then
+        MIGRATIONS_DIR="$SCRIPT_DIR/migrations"
+    else
+        MIGRATIONS_DIR="$SCRIPT_DIR"
+    fi
+fi
 PSQL="${PSQL:-psql}"
 
 DRY_RUN=0
