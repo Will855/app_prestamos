@@ -18,6 +18,8 @@ GRANT USAGE ON SCHEMA public     TO anon, authenticated, service_role, authentic
 GRANT USAGE ON SCHEMA auth       TO postgres, service_role, supabase_auth_admin;
 GRANT ALL   ON SCHEMA auth       TO supabase_auth_admin;
 GRANT ALL   ON SCHEMA realtime   TO postgres, supabase_admin, service_role;
+CREATE SCHEMA IF NOT EXISTS _realtime;
+GRANT ALL   ON SCHEMA _realtime  TO postgres, supabase_admin, service_role;
 
 -- ---------------------------------------------------------------------------
 -- 2. Permisos por defecto de las tablas de public

@@ -83,7 +83,7 @@ services:
     ports:
       - "5435:9999"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:9999/health || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9999/health || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -109,11 +109,11 @@ services:
     ports:
       - "3001:3000"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/ || exit 1"]
+      test: ["CMD", "/bin/postgrest", "--version"]
       interval: 10s
       timeout: 5s
       retries: 10
-      start_period: 30s
+      start_period: 10s
     networks: [ubii-sbx-net]
 
   # ----------------------------------------------------------- Realtime
@@ -126,15 +126,22 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgres://supabase_admin:${POSTGRES_PASSWORD}@postgres:5432/postgres
+      PORT: "4000"
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: supabase_admin
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_NAME: postgres
+      DB_AFTER_CONNECT_QUERY: "SET search_path TO _realtime"
       SECRET_KEY_BASE: ${REALTIME_SECRET_KEY}
       API_JWT_SECRET: ${SUPABASE_JWT_SECRET}
-      DB_AFTER_CONNECT_QUERY: "SET search_path TO _realtime"
       APP_NAME: realtime
-      SEED_SELF_HOST: "true"
+      SEED_SELF_HOST: "false"
       RUN_JANITOR: "true"
+      RLIMIT_NOFILE: "10000"
+      DB_ENC_KEY: "supabaserealtime"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:4000/ || exit 1"]
+      test: ["CMD", "curl", "-sSf", "http://127.0.0.1:4000/"]
       interval: 10s
       timeout: 5s
       retries: 10

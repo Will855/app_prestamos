@@ -49,6 +49,9 @@ case "$cmd" in
 
   # --------------------------------------------------------------------
   db)
+    echo ">> Sincronizando docker-compose y postgres-init con la VM..."
+    scp -P "$VM_PORT" -o BatchMode=yes -o StrictHostKeyChecking=no deploy/docker-compose.prod.yml "$VM_HOST:~/ubii/docker-compose.yml"
+    scp -P "$VM_PORT" -o BatchMode=yes -o StrictHostKeyChecking=no deploy/postgres-init/* "$VM_HOST:~/ubii/postgres-init/"
     echo ">> Levantando Postgres..."
     ssh_vm "cd ~/ubii && docker compose up -d postgres"
     echo ">> Esperando a que Postgres este listo..."
@@ -57,6 +60,8 @@ case "$cmd" in
     echo ">> Aplicando permisos de Supabase (init)..."
     ssh_vm "cd ~/ubii && docker compose exec -T postgres psql -U supabase_admin -d postgres < postgres-init/00-ubii-permissions.sql" || \
       echo "   (si falla, el init ya se aplico en el primer arranque)"
+    ssh_vm "cd ~/ubii && docker compose exec -T postgres psql -U supabase_admin -d postgres < postgres-init/01-ubii-roles-password.sql" || \
+      echo "   (si falla, los passwords de roles ya se asignaron)"
 
     echo ">> Sincronizando migraciones del repo..."
     ssh_vm 'mkdir -p ~/ubii/migrations'
