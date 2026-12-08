@@ -88,13 +88,15 @@ export const HeroCreditCard: React.FC<HeroCreditCardProps> = ({
             </div>
           )}
 
-          <div className="mt-2 flex items-center gap-2 text-xs text-white/70">
+          <div className="mt-2 flex items-center gap-2 text-xs text-white/70 flex-wrap">
             <span>
               Cupo Total: {currencyMode === 'USD' ? `$${user.totalLimit.toFixed(2)}` : `Bs. ${totalVES.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
             </span>
             <span>•</span>
-            <span className="flex items-center gap-1 text-ubii-cyan">
-              <ShieldCheck className="w-3.5 h-3.5" /> 100% Inmediato
+            <span>
+              Billetera P2P: {currencyMode === 'USD'
+                ? `$${(user.walletBalance ?? 0).toFixed(2)}`
+                : `Bs. ${((user.walletBalance ?? 0) * bcvRate).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
             </span>
           </div>
         </div>

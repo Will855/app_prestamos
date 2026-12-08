@@ -14,7 +14,18 @@ import {
   DollarSign,
   FileText
 } from 'lucide-react';
-import { apiService, PendingKycItem, PendingPaymentItem } from '../services/apiService';
+import {
+  apiService,
+  PendingKycItem,
+  PendingPaymentItem,
+  StaffPermissionRow,
+  PermissionCatalog,
+} from '../services/apiService';
+import {
+  StaffPermission,
+  STAFF_PERMISSION_LABELS,
+  STAFF_ROLE_LABELS,
+} from '../services/permissions';
 
 interface AdminBackofficeModalProps {
   isOpen: boolean;
@@ -22,6 +33,8 @@ interface AdminBackofficeModalProps {
   onActionComplete?: () => void;
   reviewerId?: string;
   reviewerName?: string;
+  /** Permisos efectivos del operador: definen que se puede ver y hacer. */
+  permissions?: string[];
 }
 
 export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
@@ -30,9 +43,10 @@ export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
   onActionComplete,
   reviewerId,
   reviewerName,
+  permissions,
 }) => {
 
-  const [activeTab, setActiveTab] = useState<'kyc' | 'payments'>('kyc');
+  const [activeTab, setActiveTab] = useState<'kyc' | 'payments' | 'team'>('kyc');
 
   // KYC state
   const [kycList, setKycList] = useState<PendingKycItem[]>([]);
@@ -46,6 +60,38 @@ export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
 
   // Notification / Feedback banner
   const [feedback, setFeedback] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+
+  // ------------------------------------------------------------------------
+  // Permisos del operador.
+  //
+  // La mesa de control se abre por PERMISOS, no por rol: un oficial de KYC
+  // ve la bandeja de identidad y nada mas; un admin puede quitarle el
+  // boton de aprobar a una persona concreta sin cambiarle el rol.
+  // ------------------------------------------------------------------------
+  const perms = permissions ?? [];
+  const canReadKyc = perms.includes(StaffPermission.KYC_PENDING_READ);
+  const canApproveKyc = perms.includes(StaffPermission.KYC_APPROVE);
+  const canRejectKyc = perms.includes(StaffPermission.KYC_REJECT);
+  const canReadPayments = perms.includes(StaffPermission.PAYMENTS_PENDING_READ);
+  const canApprovePayments = perms.includes(StaffPermission.PAYMENTS_APPROVE);
+  const canRejectPayments = perms.includes(StaffPermission.PAYMENTS_REJECT);
+  const canManageStaff = perms.includes(StaffPermission.STAFF_MANAGE);
+
+  // Estado de la mesa de personal
+  const [staffList, setStaffList] = useState<StaffPermissionRow[]>([]);
+  const [catalog, setCatalog] = useState<PermissionCatalog>({ catalog: {}, roles: {} });
+  const [isStaffLoading, setIsStaffLoading] = useState<boolean>(false);
+  const [staffFormOpen, setStaffFormOpen] = useState<boolean>(false);
+  const [newMember, setNewMember] = useState({
+    email: '',
+    password: '',
+    fullName: '',
+    cedulaType: 'V',
+    cedulaNumber: '',
+    phone: '',
+    role: 'kyc_officer',
+    permissions: {} as Record<string, boolean>,
+  });
 
   const showFeedback = (message: string, type: 'success' | 'error' = 'success') => {
     setFeedback({ message, type });
@@ -78,11 +124,37 @@ export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
     }
   }, []);
 
+  // Carga de la mesa de personal (permiso staff.manage).
+  const loadStaff = useCallback(async () => {
+    setIsStaffLoading(true);
+    try {
+      const [rows, cat] = await Promise.all([
+        apiService.getStaffList(),
+        apiService.getPermissionCatalog(),
+      ]);
+      setStaffList(rows);
+      setCatalog(cat);
+    } catch (e: any) {
+      console.warn('Error loading staff permissions:', e);
+    } finally {
+      setIsStaffLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
-    if (!isOpen) return;    
-    loadKyc();
-    loadPayments();
-  }, [loadKyc, loadPayments]);
+    if (!isOpen) return;
+
+    // Solo se pide lo que el operador puede ver: pedir de mas solo produce
+    // errores 403 que el usuario no puede arreglar.
+    if (canReadKyc) loadKyc();
+    if (canReadPayments) loadPayments();
+    if (canManageStaff) loadStaff();
+
+    // La primera pestana disponible es la que se abre.
+    if (!canReadKyc) {
+      setActiveTab(canReadPayments ? 'payments' : canManageStaff ? 'team' : 'kyc');
+    }
+  }, [isOpen, loadKyc, loadPayments, loadStaff, canReadKyc, canReadPayments, canManageStaff]);
 
   // Handle KYC Approval
   const handleApproveKyc = async (item: PendingKycItem) => {
@@ -160,6 +232,92 @@ export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
     }
   };
 
+  // ------------------------------------------------------------------------
+  // Mesa de personal: permisos granulares por persona.
+  // ------------------------------------------------------------------------
+
+  const handleTogglePermission = async (
+    row: StaffPermissionRow,
+    permission: string,
+    effect: 'grant' | 'revoke'
+  ) => {
+    try {
+      await apiService.setStaffPermission(row.staff_id, permission, effect);
+      showFeedback(
+        effect === 'grant'
+          ? `Permiso "${STAFF_PERMISSION_LABELS[permission] || permission}" otorgado a ${row.full_name}.`
+          : `Permiso "${STAFF_PERMISSION_LABELS[permission] || permission}" retirado a ${row.full_name}.`
+      );
+      await loadStaff();
+    } catch (err: any) {
+      showFeedback(err.message || 'Error al modificar el permiso', 'error');
+    }
+  };
+
+  const handleGrantPermission = async (row: StaffPermissionRow) => {
+    const options = Object.keys(catalog.catalog)
+      .map((key) => `${key} - ${catalog.catalog[key]}`)
+      .join('\n');
+    if (!options) {
+      showFeedback('No hay catalogo de permisos disponible.', 'error');
+      return;
+    }
+    const answer = prompt(
+      `Permiso a otorgar a ${row.full_name}:\n\n${options}\n\nEscribe el codigo del permiso:`,
+      ''
+    );
+    if (!answer || !answer.trim()) return;
+
+    const raw = answer.trim().split(/\s+/)[0];
+    const permission = Object.keys(catalog.catalog).find((key) => key === raw);
+    if (!permission) {
+      showFeedback(`Permiso desconocido: ${raw}`, 'error');
+      return;
+    }
+    await handleTogglePermission(row, permission, 'grant');
+  };
+
+  const handleChangeRole = async (row: StaffPermissionRow, role: string) => {
+    if (role === row.role) return;
+    try {
+      await apiService.updateStaffMember(row.staff_id, { role });
+      showFeedback(`Rol de ${row.full_name} cambiado a ${STAFF_ROLE_LABELS[role] || role}.`);
+      await loadStaff();
+    } catch (err: any) {
+      showFeedback(err.message || 'Error al cambiar el rol', 'error');
+    }
+  };
+
+  const handleCreateMember = async () => {
+    try {
+      await apiService.createStaffMember({
+        email: newMember.email.trim(),
+        password: newMember.password,
+        fullName: newMember.fullName.trim(),
+        cedulaType: newMember.cedulaType,
+        cedulaNumber: newMember.cedulaNumber.trim(),
+        phone: newMember.phone.trim() || undefined,
+        role: newMember.role,
+        permissions: newMember.permissions,
+      });
+      showFeedback(`Miembro del personal creado con rol ${STAFF_ROLE_LABELS[newMember.role] || newMember.role}.`);
+      setNewMember({
+        email: '',
+        password: '',
+        fullName: '',
+        cedulaType: 'V',
+        cedulaNumber: '',
+        phone: '',
+        role: 'kyc_officer',
+        permissions: {},
+      });
+      setStaffFormOpen(false);
+      await loadStaff();
+    } catch (err: any) {
+      showFeedback(err.message || 'Error al crear el miembro del personal', 'error');
+    }
+  };
+
   if (!isOpen) return null;
 
   return (
@@ -186,7 +344,11 @@ export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
 
           <div className="flex items-center gap-2">
             <button
-              onClick={() => { loadKyc(); loadPayments(); }}
+              onClick={() => {
+                if (canReadKyc) loadKyc();
+                if (canReadPayments) loadPayments();
+                if (canManageStaff) loadStaff();
+              }}
               className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-white transition"
               title="Actualizar datos"
             >
@@ -216,6 +378,7 @@ export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
 
         {/* Tab switchers with badges */}
         <div className="flex gap-2 py-3 shrink-0 text-xs font-bold">
+          {canReadKyc && (
           <button
             type="button"
             onClick={() => setActiveTab('kyc')}
@@ -233,7 +396,9 @@ export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
               {kycList.length}
             </span>
           </button>
+          )}
 
+          {canReadPayments && (
           <button
             type="button"
             onClick={() => setActiveTab('payments')}
@@ -251,6 +416,27 @@ export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
               {paymentList.length}
             </span>
           </button>
+          )}
+
+          {canManageStaff && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('team')}
+            className={`flex-1 py-2.5 rounded-2xl flex items-center justify-center gap-2 transition ${
+              activeTab === 'team'
+                ? 'bg-gradient-to-r from-ubii-purple to-ubii-cyan text-black shadow-md'
+                : 'bg-ubii-cardElevated text-slate-400 hover:text-white'
+            }`}
+          >
+            <Building2 className="w-4 h-4" />
+            <span>Equipo</span>
+            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+              activeTab === 'team' ? 'bg-black text-white' : 'bg-slate-700 text-slate-300'
+            }`}>
+              {staffList.length}
+            </span>
+          </button>
+          )}
         </div>
 
         {/* TAB 1: KYC VERIFICATION DESK */}
@@ -303,43 +489,59 @@ export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
                       <span className="text-[10px] uppercase font-bold text-slate-400 block">
                         Cédula de Identidad
                       </span>
-                      <div
-                        onClick={() => setSelectedPhoto({ url: item.document_photo_url, title: `Cédula: ${item.full_name}` })}
-                        className="relative rounded-2xl overflow-hidden aspect-[4/3] bg-black/60 border border-white/10 group cursor-pointer"
-                      >
-                        <img
-                          src={item.document_photo_url}
-                          alt="Cédula"
-                          className="w-full h-full object-cover group-hover:scale-105 transition"
-                        />
-                        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
-                          <ZoomIn className="w-6 h-6 text-white" />
+                      {item.document_photo_url ? (
+                        <div
+                          onClick={() => setSelectedPhoto({ url: item.document_photo_url!, title: `Cédula: ${item.full_name}` })}
+                          className="relative rounded-2xl overflow-hidden aspect-[4/3] bg-black/60 border border-white/10 group cursor-pointer"
+                        >
+                          <img
+                            src={item.document_photo_url}
+                            alt="Cédula"
+                            className="w-full h-full object-cover group-hover:scale-105 transition"
+                          />
+                          <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
+                            <ZoomIn className="w-6 h-6 text-white" />
+                          </div>
                         </div>
-                      </div>
+                      ) : (
+                        <div className="rounded-2xl aspect-[4/3] bg-amber-500/5 border border-amber-500/20 flex flex-col items-center justify-center text-center p-2">
+                          <AlertTriangle className="w-5 h-5 text-amber-400 mb-1" />
+                          <span className="text-[10px] font-semibold text-amber-300">Sin foto de cédula</span>
+                        </div>
+                      )}
                     </div>
 
                     <div className="space-y-1">
                       <span className="text-[10px] uppercase font-bold text-slate-400 block">
                         Selfie Biométrico
                       </span>
-                      <div
-                        onClick={() => setSelectedPhoto({ url: item.selfie_photo_url, title: `Selfie: ${item.full_name}` })}
-                        className="relative rounded-2xl overflow-hidden aspect-[4/3] bg-black/60 border border-white/10 group cursor-pointer"
-                      >
-                        <img
-                          src={item.selfie_photo_url}
-                          alt="Selfie"
-                          className="w-full h-full object-cover group-hover:scale-105 transition"
-                        />
-                        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
-                          <ZoomIn className="w-6 h-6 text-white" />
+                      {item.selfie_photo_url ? (
+                        <div
+                          onClick={() => setSelectedPhoto({ url: item.selfie_photo_url!, title: `Selfie: ${item.full_name}` })}
+                          className="relative rounded-2xl overflow-hidden aspect-[4/3] bg-black/60 border border-white/10 group cursor-pointer"
+                        >
+                          <img
+                            src={item.selfie_photo_url}
+                            alt="Selfie"
+                            className="w-full h-full object-cover group-hover:scale-105 transition"
+                          />
+                          <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
+                            <ZoomIn className="w-6 h-6 text-white" />
+                          </div>
                         </div>
-                      </div>
+                      ) : (
+                        <div className="rounded-2xl aspect-[4/3] bg-amber-500/5 border border-amber-500/20 flex flex-col items-center justify-center text-center p-2">
+                          <AlertTriangle className="w-5 h-5 text-amber-400 mb-1" />
+                          <span className="text-[10px] font-semibold text-amber-300">Sin selfie adjunto</span>
+                        </div>
+                      )}
                     </div>
                   </div>
 
-                  {/* Action buttons */}
+                  {/* Action buttons: cada uno exige su propio permiso */}
+                  {(canApproveKyc || canRejectKyc) && (
                   <div className="flex gap-2 pt-1 border-t border-white/5">
+                    {canRejectKyc && (
                     <button
                       type="button"
                       onClick={() => handleRejectKyc(item)}
@@ -349,7 +551,9 @@ export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
                       <XCircle className="w-4 h-4" />
                       <span>Rechazar</span>
                     </button>
+                    )}
 
+                    {canApproveKyc && (
                     <button
                       type="button"
                       onClick={() => handleApproveKyc(item)}
@@ -365,7 +569,9 @@ export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
                         </>
                       )}
                     </button>
+                    )}
                   </div>
+                  )}
                 </div>
               ))
             )}
@@ -431,8 +637,10 @@ export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Action buttons */}
+                  {/* Action buttons: cada uno exige su propio permiso */}
+                  {(canApprovePayments || canRejectPayments) && (
                   <div className="flex gap-2 pt-1 border-t border-white/5">
+                    {canRejectPayments && (
                     <button
                       type="button"
                       onClick={() => handleRejectPayment(pay)}
@@ -442,7 +650,9 @@ export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
                       <XCircle className="w-4 h-4" />
                       <span>Rechazar Pago</span>
                     </button>
+                    )}
 
+                    {canApprovePayments && (
                     <button
                       type="button"
                       onClick={() => handleApprovePayment(pay)}
@@ -458,7 +668,205 @@ export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
                         </>
                       )}
                     </button>
+                    )}
                   </div>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {/* TAB 3: MESA DE PERSONAL (permisos granulares) */}
+        {activeTab === 'team' && (
+          <div className="flex-1 overflow-y-auto space-y-3 pr-1 no-scrollbar py-2">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] text-slate-400">
+                Quien opera la mesa de verificacion KYC puede ser mas de una persona: el
+                rol define el alcance por defecto y aqui se ajusta persona por persona.
+              </p>
+              <button
+                type="button"
+                onClick={() => setStaffFormOpen((v) => !v)}
+                className="shrink-0 px-3 py-2 rounded-2xl bg-ubii-purple/20 text-ubii-purpleLight border border-ubii-purple/30 font-bold text-[11px] transition"
+              >
+                {staffFormOpen ? 'Cancelar alta' : '+ Alta de personal'}
+              </button>
+            </div>
+
+            {staffFormOpen && (
+              <div className="p-4 rounded-3xl bg-ubii-cardElevated border border-ubii-purple/30 space-y-3">
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="email"
+                    value={newMember.email}
+                    onChange={(e) => setNewMember({ ...newMember, email: e.target.value })}
+                    placeholder="correo@ubii.dev"
+                    className="px-3 py-2 rounded-xl bg-black/40 border border-white/10 text-xs text-white outline-none focus:border-ubii-cyan"
+                  />
+                  <input
+                    type="password"
+                    value={newMember.password}
+                    onChange={(e) => setNewMember({ ...newMember, password: e.target.value })}
+                    placeholder="Contrasena (min. 8)"
+                    className="px-3 py-2 rounded-xl bg-black/40 border border-white/10 text-xs text-white outline-none focus:border-ubii-cyan"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={newMember.fullName}
+                    onChange={(e) => setNewMember({ ...newMember, fullName: e.target.value })}
+                    placeholder="Nombre y apellido"
+                    className="px-3 py-2 rounded-xl bg-black/40 border border-white/10 text-xs text-white outline-none focus:border-ubii-cyan"
+                  />
+                  <input
+                    type="tel"
+                    value={newMember.phone}
+                    onChange={(e) => setNewMember({ ...newMember, phone: e.target.value })}
+                    placeholder="Telefono (opcional)"
+                    className="px-3 py-2 rounded-xl bg-black/40 border border-white/10 text-xs text-white outline-none focus:border-ubii-cyan"
+                  />
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <select
+                    value={newMember.cedulaType}
+                    onChange={(e) => setNewMember({ ...newMember, cedulaType: e.target.value })}
+                    className="px-3 py-2 rounded-xl bg-black/40 border border-white/10 text-xs text-white outline-none"
+                  >
+                    <option value="V">V</option>
+                    <option value="E">E</option>
+                  </select>
+                  <input
+                    type="text"
+                    value={newMember.cedulaNumber}
+                    onChange={(e) => setNewMember({ ...newMember, cedulaNumber: e.target.value })}
+                    placeholder="Cedula"
+                    className="px-3 py-2 rounded-xl bg-black/40 border border-white/10 text-xs text-white outline-none focus:border-ubii-cyan"
+                  />
+                  <select
+                    value={newMember.role}
+                    onChange={(e) => setNewMember({ ...newMember, role: e.target.value })}
+                    className="px-3 py-2 rounded-xl bg-black/40 border border-white/10 text-xs text-white outline-none"
+                  >
+                    {Object.keys(STAFF_ROLE_LABELS).map((r) => (
+                      <option key={r} value={r}>
+                        {STAFF_ROLE_LABELS[r]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {Object.keys(catalog.catalog).length > 0 && (
+                  <div className="space-y-1">
+                    <span className="text-[10px] uppercase font-bold text-slate-400">
+                      Permisos adicionales (ademas de los de su rol)
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {Object.keys(catalog.catalog).map((key) => (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() =>
+                            setNewMember({
+                              ...newMember,
+                              permissions: {
+                                ...newMember.permissions,
+                                [key]: !newMember.permissions[key],
+                              },
+                            })
+                          }
+                          className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition ${
+                            newMember.permissions[key]
+                              ? 'bg-ubii-cyan/20 text-ubii-cyan border-ubii-cyan/40'
+                              : 'bg-black/40 text-slate-400 border-white/10'
+                          }`}
+                        >
+                          {STAFF_PERMISSION_LABELS[key] || key}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleCreateMember}
+                  className="w-full py-2.5 rounded-2xl bg-gradient-to-r from-ubii-purple to-ubii-cyan text-black font-extrabold text-xs transition"
+                >
+                  Crear miembro del personal
+                </button>
+              </div>
+            )}
+
+            {isStaffLoading ? (
+              <div className="py-12 text-center text-xs text-slate-400 space-y-2">
+                <RefreshCw className="w-6 h-6 animate-spin mx-auto text-ubii-cyan" />
+                <p>Cargando personal...</p>
+              </div>
+            ) : (
+              staffList.map((row) => (
+                <div
+                  key={row.staff_id}
+                  className="p-4 rounded-3xl bg-ubii-cardElevated border border-white/5 space-y-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h3 className="font-bold text-white text-sm">{row.full_name}</h3>
+                      <span className="text-[11px] text-slate-400">{row.email}</span>
+                    </div>
+                    <div className="text-right">
+                      <select
+                        value={row.role}
+                        onChange={(e) => handleChangeRole(row, e.target.value)}
+                        className="px-2 py-1 rounded-lg bg-ubii-purple/20 text-ubii-purpleLight border border-ubii-purple/30 text-[10px] font-bold outline-none"
+                      >
+                        {Object.keys(STAFF_ROLE_LABELS).map((r) => (
+                          <option key={r} value={r} className="bg-ubii-card text-white">
+                            {STAFF_ROLE_LABELS[r]}
+                          </option>
+                        ))}
+                      </select>
+                      {row.status !== 'active' && (
+                        <span className="block mt-1 text-[10px] text-amber-400 font-bold uppercase">
+                          {row.status}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {row.permissions.map((perm) => (
+                      <span
+                        key={perm}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/10 text-emerald-300 border border-emerald-500/25 text-[10px] font-bold"
+                      >
+                        {STAFF_PERMISSION_LABELS[perm] || perm}
+                        <button
+                          type="button"
+                          onClick={() => handleTogglePermission(row, perm, 'revoke')}
+                          className="text-emerald-400 hover:text-rose-400 transition"
+                          title="Quitar este permiso"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => handleGrantPermission(row)}
+                      className="px-2 py-1 rounded-lg bg-ubii-cyan/10 text-ubii-cyan border border-ubii-cyan/25 text-[10px] font-bold transition"
+                      title="Otorgar un permiso adicional"
+                    >
+                      + Permiso
+                    </button>
+                  </div>
+
+                  {row.revoked.length > 0 && (
+                    <p className="text-[10px] text-rose-300/80">
+                      Retirados: {row.revoked.map((p) => STAFF_PERMISSION_LABELS[p] || p).join(', ')}
+                    </p>
+                  )}
                 </div>
               ))
             )}

@@ -50,6 +50,7 @@ export function AppModals({
         onClose={() => loans.setIsPaymentOpen(false)}
         installment={pendingInstallment}
         bcvRate={appData.bcvRate}
+        paymentDestination={appData.paymentDestination}
         onConfirmPayment={loans.handleConfirmPayment}
         onOpenBinancePay={() => transfers.setIsBinancePayOpen(true)}
       />

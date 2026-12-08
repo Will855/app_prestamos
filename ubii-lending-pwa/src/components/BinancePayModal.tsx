@@ -91,27 +91,24 @@ export const BinancePayModal: React.FC<BinancePayModalProps> = ({
 
     try {
       if (binanceOrder?.orderId) {
-        try {
-          const statusRes = await apiService.getBinanceOrderStatus(binanceOrder.orderId);
-          if (statusRes && statusRes.status === 'PAID') {
-            setPaySuccess(true);
-            confetti({ particleCount: 80, spread: 60 });
-            if (onPaymentSuccess) {
-              onPaymentSuccess(binanceOrder.orderId, parsedPayAmount);
-            }
-            return;
+        const statusRes = await apiService.getBinanceOrderStatus(binanceOrder.orderId);
+        if (statusRes && statusRes.status === 'PAID') {
+          setPaySuccess(true);
+          confetti({ particleCount: 80, spread: 60 });
+          if (onPaymentSuccess) {
+            onPaymentSuccess(binanceOrder.orderId, parsedPayAmount);
           }
-        } catch {
-          // Si aún no ha procesado el webhook o modo simulación
+          return;
         }
+        setPayError(
+          `El pago aun figura como "${statusRes?.status || 'PENDING'}" en el servidor. Completa el pago en Binance y vuelve a verificar.`
+        );
+        return;
       }
 
-      // Confirmación exitosa
-      setPaySuccess(true);
-      confetti({ particleCount: 80, spread: 60 });
-      if (onPaymentSuccess && binanceOrder) {
-        onPaymentSuccess(binanceOrder.orderId, parsedPayAmount);
-      }
+      setPayError('No hay una orden activa de Binance Pay para verificar.');
+    } catch (err: any) {
+      setPayError(err?.message || 'No se pudo consultar la confirmacion del pago en Binance Pay.');
     } finally {
       setIsVerifying(false);
     }
@@ -123,8 +120,8 @@ export const BinancePayModal: React.FC<BinancePayModalProps> = ({
     const amount = parseFloat(withdrawAmount) || 0;
     if (amount <= 0 || !recipientValue.trim() || !user.id) return;
 
-    if (amount > user.availableLimit) {
-      setWithdrawError(`El monto excede tu límite disponible de $${user.availableLimit.toFixed(2)} USD.`);
+    if (amount > Number(user.walletBalance ?? 0)) {
+      setWithdrawError(`El monto excede tu saldo de billetera de $${Number(user.walletBalance ?? 0).toFixed(2)} USD.`);
       return;
     }
 
@@ -370,8 +367,8 @@ export const BinancePayModal: React.FC<BinancePayModalProps> = ({
             ) : (
               <form onSubmit={handleWithdraw} className="space-y-4">
                 <div className="p-3 rounded-2xl bg-ubii-cardElevated border border-white/5 flex justify-between items-center text-xs">
-                  <span className="text-slate-400">Cupo Disponible:</span>
-                  <span className="font-black text-[#F3BA2F]">${user.availableLimit.toFixed(2)} USD</span>
+                  <span className="text-slate-400">Saldo de Billetera:</span>
+                  <span className="font-black text-[#F3BA2F]">${Number(user.walletBalance ?? 0).toFixed(2)} USD</span>
                 </div>
 
                 <div>

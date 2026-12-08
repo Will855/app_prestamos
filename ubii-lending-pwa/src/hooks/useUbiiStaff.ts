@@ -201,11 +201,12 @@ export function useUbiiStaff({ onToast }: UseUbiiStaffProps = {}) {
    */
   const registerCollection = useCallback(
     async (params: {
-      paymentId: string;
+      installmentId: string;
       amount: number;
       method?: string;
-      notes?: string;
-      reference?: string;
+      notes?: string | null;
+      reference?: string | null;
+      idempotencyKey?: string;
     }) => {
       const result = await staffService.registerCollection(params);
       await refreshAll();

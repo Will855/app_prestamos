@@ -96,6 +96,22 @@ export interface InAppNotification {
   created_at: string;
 }
 
+export interface StaffPermissionRow {
+  staff_id: string;
+  email: string;
+  full_name: string;
+  role: string;
+  status: string;
+  permissions: string[];
+  granted: string[];
+  revoked: string[];
+}
+
+export interface PermissionCatalog {
+  catalog: Record<string, string>;
+  roles: Record<string, string[]>;
+}
+
 export interface PendingKycItem {
   verification_id: string;
   profile_id: string;
@@ -110,8 +126,8 @@ export interface PendingKycItem {
   monthly_income: string;
   birth_date?: string;
   kyc_status: string;
-  document_photo_url: string;
-  selfie_photo_url: string;
+  document_photo_url: string | null;
+  selfie_photo_url: string | null;
   submitted_at: string;
   total_limit: string;
   tier: string;
@@ -476,6 +492,87 @@ export const apiService = {
   },
 
   /**
+   * 9-bis. Mesa de personal: listado, permisos granulares y altas.
+   *
+   * Permite que la mesa de verificacion KYC la operen MAS personas que el
+   * admin: se da de alta personal con el rol `kyc_officer` y se conceden o
+   * quitan permisos concretos por persona.
+   */
+  async getStaffList(): Promise<StaffPermissionRow[]> {
+    const res = await authFetch(`${BACKEND_URL}/admin/staff`);
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || 'Error al obtener el personal');
+    }
+    return data.data || [];
+  },
+
+  async getPermissionCatalog(): Promise<PermissionCatalog> {
+    const res = await authFetch(`${BACKEND_URL}/admin/staff/catalog`);
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || 'Error al obtener el catalogo de permisos');
+    }
+    return data.data || { catalog: {}, roles: {} };
+  },
+
+  async setStaffPermission(
+    staffId: string,
+    permission: string,
+    effect: 'grant' | 'revoke',
+    note?: string
+  ) {
+    const res = await authFetch(`${BACKEND_URL}/admin/staff/${staffId}/permissions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ permission, effect, note }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || 'Error al modificar el permiso');
+    }
+    return data;
+  },
+
+  async updateStaffMember(
+    staffId: string,
+    payload: { role?: string; status?: string }
+  ) {
+    const res = await authFetch(`${BACKEND_URL}/admin/staff/${staffId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || 'Error al actualizar el miembro del personal');
+    }
+    return data;
+  },
+
+  async createStaffMember(payload: {
+    email: string;
+    password: string;
+    fullName: string;
+    cedulaType?: string;
+    cedulaNumber: string;
+    phone?: string;
+    role: string;
+    permissions?: Record<string, boolean>;
+  }) {
+    const res = await authFetch(`${BACKEND_URL}/admin/staff`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || 'Error al crear el miembro del personal');
+    }
+    return data;
+  },
+
+  /**
    * 10. Reportar pago bancario para verificación de Mesa de Control
    */
   async reportPayment(params: {
@@ -498,6 +595,7 @@ export const apiService = {
         bankOrigin: params.bankOrigin || 'Banesco',
         amount: params.amount,
         paymentMethod: params.paymentMethod || 'pago_movil',
+        payerPhone: params.payerPhone,
       }),
     });
     const data = await res.json();
@@ -505,6 +603,18 @@ export const apiService = {
       throw new Error(data.error || data.message || 'Error al reportar pago bancario.');
     }
     return data.data || data;
+  },
+
+  /**
+   * 10.1 Obtener cuenta bancaria oficial de recaudacion de Ubii
+   */
+  async getPaymentDestination() {
+    const res = await authFetch(`${BACKEND_URL}/payments/destination`);
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      return null;
+    }
+    return data.data || null;
   },
 
   /**

@@ -73,6 +73,7 @@ export interface CreditLine {
   tier: CreditTier;
   totalLimit: number;
   availableLimit: number;
+  walletBalance?: number;
   activeLoanAmount: number;
   creditScore: number;
   paymentStreak: number;
@@ -202,6 +203,7 @@ export interface UserCreditProfile {
   tier: CreditTier;
   tierName: string;
   availableLimit: number;
+  walletBalance?: number;
   totalLimit: number;
   nextTierLimit: number;
   score: number; // 0 - 1000

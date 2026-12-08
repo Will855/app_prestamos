@@ -133,6 +133,10 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!hasDestination) {
+      setError('No hay cuentas bancarias de recaudacion configuradas en el servidor.');
+      return;
+    }
     if (isAlreadyUnderReview) {
       setError('Esta cuota ya tiene un pago reportado en proceso de verificación.');
       return;
@@ -400,7 +404,7 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
 
               <button
                 type="submit"
-                disabled={isProcessing || isAlreadyUnderReview}
+                disabled={isProcessing || isAlreadyUnderReview || !hasDestination}
                 className="w-full py-4 rounded-2xl bg-gradient-to-r from-ubii-emerald to-teal-400 hover:opacity-95 active:scale-[0.98] transition font-bold text-sm text-black flex items-center justify-center gap-2 shadow-lg shadow-emerald-900/30 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isProcessing ? (

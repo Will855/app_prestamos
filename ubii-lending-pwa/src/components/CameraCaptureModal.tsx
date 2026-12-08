@@ -21,20 +21,32 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
   onCapture,
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [stream, setStream] = useState<MediaStream | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const [capturedImage, setCapturedImage] = useState<string | null>(null);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [currentFacingMode, setCurrentFacingMode] = useState<'user' | 'environment'>(facingMode);
   const [isLoadingCamera, setIsLoadingCamera] = useState<boolean>(true);
 
-  // Start Camera Stream
+  // Detener el stream de la cámara de forma segura
+  const stopStream = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+  }, []);
+
+  // Iniciar stream de la cámara (sin dependencia cíclica de stream)
   const startCamera = useCallback(async (mode: 'user' | 'environment') => {
     setIsLoadingCamera(true);
     setCameraError(null);
 
-    // Stop existing stream if any
-    if (stream) {
-      stream.getTracks().forEach((track) => track.stop());
+    // Detener stream previo si existe
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
     }
 
     try {
@@ -52,7 +64,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
       };
 
       const mediaStream = await navigator.mediaDevices.getUserMedia(constraints);
-      setStream(mediaStream);
+      streamRef.current = mediaStream;
       if (videoRef.current) {
         videoRef.current.srcObject = mediaStream;
       }
@@ -70,27 +82,25 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
     } finally {
       setIsLoadingCamera(false);
     }
-  }, [stream]);
+  }, []);
 
-  // Handle open / close lifecycle
+  // Ciclo de vida abrir / cerrar modal
   useEffect(() => {
     if (isOpen && !capturedImage) {
       startCamera(currentFacingMode);
     }
 
     return () => {
-      if (stream) {
-        stream.getTracks().forEach((track) => track.stop());
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((track) => track.stop());
+        streamRef.current = null;
       }
     };
-  }, [isOpen, currentFacingMode, startCamera]);
+  }, [isOpen, capturedImage, currentFacingMode, startCamera]);
 
-  // Stop camera when closing
+  // Cerrar cámara y modal
   const handleClose = () => {
-    if (stream) {
-      stream.getTracks().forEach((track) => track.stop());
-      setStream(null);
-    }
+    stopStream();
     setCapturedImage(null);
     setCameraError(null);
     onClose();
@@ -126,11 +136,8 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
 
     setCapturedImage(dataUrl);
 
-    // Stop video stream to save battery
-    if (stream) {
-      stream.getTracks().forEach((t) => t.stop());
-      setStream(null);
-    }
+    // Detener stream para ahorrar batería y recursos
+    stopStream();
   };
 
   // Retake photo

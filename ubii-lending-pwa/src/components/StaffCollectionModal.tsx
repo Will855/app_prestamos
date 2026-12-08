@@ -3,7 +3,7 @@ import { X, Banknote, Check, AlertTriangle, CloudOff, Smartphone, FileText } fro
 import { useUbiiStaff } from '../hooks/useUbiiStaff';
 import { queueRequest } from '../services/syncEngine';
 import { newOperationId } from '../services/localDb';
-import type { StaffLoan } from '../services/staffService';
+import { staffService, type StaffLoan } from '../services/staffService';
 
 interface StaffCollectionModalProps {
   isOpen: boolean;
@@ -59,18 +59,18 @@ export function StaffCollectionModal({
       setError('Ingresa un monto mayor a 0.');
       return;
     }
-    if (value > suggested * 1.05) {
+    if (value > suggested + 0.01) {
       setError(
-        `El monto supera la cuota de ${fmt(suggested)}. Si el cliente pago de mas, registra el excedente aparte.`
+        `El monto supera el saldo de la cuota de ${fmt(suggested)}.`
       );
       return;
     }
 
     setIsSubmitting(true);
     try {
-      // La cobranza se registra sobre la CUOTA (installmentId): el backend
-      // crea el pago a partir de la cuota. El operationId es la clave de
-      // idempotencia del envio, para que reintentar no cobre dos veces.
+      // La cobranza se registra sobre la CUOTA (installmentId) con clave de
+      // idempotencia. En linea esperamos confirmacion del servidor antes de
+      // mostrar exito; solo encolamos si no hay red.
       const operationId = newOperationId('col');
 
       if (!navigator.onLine) {
@@ -84,6 +84,7 @@ export function StaffCollectionModal({
             method,
             notes: notes || null,
             reference: reference || null,
+            idempotencyKey: operationId,
           },
           operationId
         );
@@ -95,25 +96,44 @@ export function StaffCollectionModal({
         return;
       }
 
-      await queueRequest(
-        'field_collection',
-        '/staff/collections',
-        'POST',
-        {
+      try {
+        await staffService.registerCollection({
           installmentId,
           amount: value,
           method,
           notes: notes || null,
           reference: reference || null,
-        },
-        operationId
-      );
-
-      setDone('sent');
-      onToast?.(`✅ Cobranza de ${fmt(value)} registrada en ${loan.full_name}.`);
-      onCompleted?.();
+          idempotencyKey: operationId,
+        });
+        setDone('sent');
+        onToast?.(`✅ Cobranza de ${fmt(value)} registrada en ${loan.full_name}.`);
+        onCompleted?.();
+      } catch (reqErr: any) {
+        if (reqErr instanceof TypeError || !navigator.onLine) {
+          await queueRequest(
+            'field_collection',
+            '/staff/collections',
+            'POST',
+            {
+              installmentId,
+              amount: value,
+              method,
+              notes: notes || null,
+              reference: reference || null,
+              idempotencyKey: operationId,
+            },
+            operationId
+          );
+          setDone('queued');
+          onToast?.(
+            `📡 Sin conexion estable. Cobranza de ${fmt(value)} guardada para sincronizar automaticamente.`
+          );
+          onCompleted?.();
+          return;
+        }
+        throw reqErr;
+      }
     } catch (err: any) {
-      // Si falla por red, la operacion ya quedo en la cola.
       setError(err?.message || 'No se pudo registrar la cobranza.');
     } finally {
       setIsSubmitting(false);
