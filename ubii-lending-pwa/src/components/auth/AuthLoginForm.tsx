@@ -1,5 +1,5 @@
 import React from 'react';
-import { Mail, Lock, Eye, EyeOff, Loader2, ArrowRight } from 'lucide-react';
+import { Eye, EyeOff, Loader2 } from 'lucide-react';
 
 interface AuthLoginFormProps {
   loginIdentifier: string;
@@ -24,75 +24,69 @@ export function AuthLoginForm({
   onSubmit,
 }: AuthLoginFormProps) {
   return (
-    <div className="bg-[#131823]/90 border border-white/10 rounded-3xl p-6 backdrop-blur-xl shadow-2xl">
-      <div className="mb-6">
-        <h2 className="text-xl font-bold text-white mb-1">¡Bienvenido de vuelta!</h2>
-        <p className="text-xs text-gray-400">Ingresa a tu cuenta Ubii para ver tu línea de crédito.</p>
-      </div>
+    <div className="ubii-card p-5">
+      <h2 className="text-h2 text-ubii-ink">Ingresa a tu cuenta</h2>
+      <p className="text-meta text-ubii-muted mt-0.5">Consulta tu línea de crédito y tus cuotas.</p>
 
-      <form onSubmit={onSubmit} className="space-y-4">
-        {/* Identifier input */}
+      <form onSubmit={onSubmit} className="mt-5 space-y-4">
         <div>
-          <label className="block text-xs font-semibold text-gray-300 mb-1.5">
-            Cédula de Identidad o Correo
+          <label htmlFor="login-identifier" className="ubii-label">
+            Cédula de identidad o correo
           </label>
-          <div className="relative">
-            <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400">
-              <Mail className="w-4 h-4" />
-            </div>
-            <input
-              type="text"
-              value={loginIdentifier}
-              onChange={(e) => onChangeIdentifier(e.target.value)}
-              placeholder="Ej. V-28123456 o tu@correo.com"
-              required
-              className="w-full bg-[#1A2234] border border-white/10 rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#7B2CBF]"
-            />
-          </div>
+          <input
+            id="login-identifier"
+            name="username"
+            type="text"
+            autoComplete="username"
+            spellCheck={false}
+            value={loginIdentifier}
+            onChange={(e) => onChangeIdentifier(e.target.value)}
+            placeholder="V-28123456 o tu@correo.com"
+            required
+            className="ubii-input"
+          />
         </div>
 
-        {/* Password input */}
         <div>
-          <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+          <label htmlFor="login-password" className="ubii-label">
             Contraseña
           </label>
           <div className="relative">
-            <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400">
-              <Lock className="w-4 h-4" />
-            </div>
             <input
+              id="login-password"
+              name="password"
               type={showLoginPassword ? 'text' : 'password'}
+              autoComplete="current-password"
               value={loginPassword}
               onChange={(e) => onChangePassword(e.target.value)}
-              placeholder="Tu contraseña secreta"
+              placeholder="Tu contraseña"
               required
-              className="w-full bg-[#1A2234] border border-white/10 rounded-xl pl-10 pr-11 py-3 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#7B2CBF]"
+              className="ubii-input pr-12"
             />
             <button
               type="button"
               onClick={onToggleShowPassword}
-              className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-gray-400 hover:text-white"
+              className="absolute inset-y-0 right-0 w-11 inline-flex items-center justify-center text-ubii-muted hover:text-ubii-ink rounded-sm"
+              aria-label={showLoginPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+              aria-pressed={showLoginPassword}
             >
-              {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              {showLoginPassword ? (
+                <EyeOff className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
+              ) : (
+                <Eye className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
+              )}
             </button>
           </div>
         </div>
 
-        <button
-          type="submit"
-          disabled={isLoading}
-          className="w-full mt-4 py-3.5 bg-gradient-to-r from-[#7B2CBF] to-[#9D4EDD] hover:from-[#6B24A8] hover:to-[#8B3EC9] text-white font-bold rounded-2xl shadow-lg shadow-[#7B2CBF]/30 flex items-center justify-center gap-2 active:scale-95 transition-all disabled:opacity-50"
-        >
+        <button type="submit" disabled={isLoading} className="ubii-btn-primary w-full">
           {isLoading ? (
             <>
-              <Loader2 className="w-5 h-5 animate-spin" />
-              <span>Verificando credenciales...</span>
+              <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+              <span>Verificando credenciales…</span>
             </>
           ) : (
-            <>
-              <span>Entrar a Ubii</span>
-              <ArrowRight className="w-4 h-4" />
-            </>
+            <span>Iniciar sesión</span>
           )}
         </button>
       </form>

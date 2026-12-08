@@ -1,9 +1,12 @@
 import React, { useState } from 'react';
-import { X, Banknote, Check, AlertTriangle, CloudOff, Smartphone, FileText } from 'lucide-react';
+import { Banknote, Check, AlertTriangle, CloudOff, Smartphone, FileText, Loader2 } from 'lucide-react';
+import { ModalShell } from './ui/ModalShell';
+import { formatDate } from '../utils/format';
 import { useUbiiStaff } from '../hooks/useUbiiStaff';
 import { queueRequest } from '../services/syncEngine';
 import { newOperationId } from '../services/localDb';
 import { staffService, type StaffLoan } from '../services/staffService';
+import { formatUSD } from '../utils/format';
 
 interface StaffCollectionModalProps {
   isOpen: boolean;
@@ -13,8 +16,7 @@ interface StaffCollectionModalProps {
   onCompleted?: () => void;
 }
 
-const fmt = (n: number | string | undefined | null): string =>
-  `$${Number(n || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const fmt = formatUSD;
 
 /**
  * Registro de cobranza en campo.
@@ -90,7 +92,7 @@ export function StaffCollectionModal({
         );
         setDone('queued');
         onToast?.(
-          `📡 Cobranza de ${fmt(value)} guardada en el dispositivo. Se enviara sola cuando vuelva la senal.`
+          `Cobranza de ${fmt(value)} guardada en el dispositivo. Se enviará sola cuando vuelva la señal.`
         );
         onCompleted?.();
         return;
@@ -106,7 +108,7 @@ export function StaffCollectionModal({
           idempotencyKey: operationId,
         });
         setDone('sent');
-        onToast?.(`✅ Cobranza de ${fmt(value)} registrada en ${loan.full_name}.`);
+        onToast?.(`Cobranza de ${fmt(value)} registrada en ${loan.full_name}.`);
         onCompleted?.();
       } catch (reqErr: any) {
         if (reqErr instanceof TypeError || !navigator.onLine) {
@@ -126,7 +128,7 @@ export function StaffCollectionModal({
           );
           setDone('queued');
           onToast?.(
-            `📡 Sin conexion estable. Cobranza de ${fmt(value)} guardada para sincronizar automaticamente.`
+            `Sin conexión estable. Cobranza de ${fmt(value)} guardada para sincronizar automáticamente.`
           );
           onCompleted?.();
           return;
@@ -151,120 +153,101 @@ export function StaffCollectionModal({
 
   if (done) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fade-in">
-        <div className="w-full max-w-sm bg-ubii-card border border-ubii-border rounded-3xl p-6 text-center space-y-4 animate-scale-up">
-          <div className="w-14 h-14 rounded-2xl bg-ubii-emerald/20 flex items-center justify-center mx-auto">
-            {done === 'queued' ? (
-              <CloudOff className="w-7 h-7 text-amber-400" />
-            ) : (
-              <Check className="w-7 h-7 text-ubii-emerald" />
-            )}
-          </div>
-          <div>
-            <h3 className="text-base font-bold text-white">
-              {done === 'queued' ? 'Cobranza guardada' : 'Cobranza registrada'}
-            </h3>
-            <p className="text-xs text-slate-400 mt-1">
-              {done === 'queued'
-                ? 'Quedo en la cola del dispositivo. Se enviara automaticamente al recuperar la conexion.'
-                : `Se aplico a la cuota #${loan.next_installment_number} de ${loan.full_name}.`}
-            </p>
-          </div>
-          <button
-            onClick={handleClose}
-            className="w-full py-3 rounded-2xl bg-gradient-to-r from-ubii-purple to-ubii-cyan text-black font-extrabold text-xs"
-          >
+      <ModalShell
+        isOpen={isOpen}
+        onClose={handleClose}
+        title={done === 'queued' ? 'Cobranza guardada' : 'Cobranza registrada'}
+        icon={
+          done === 'queued' ? (
+            <CloudOff className="w-5 h-5 text-ubii-warn" strokeWidth={1.75} />
+          ) : (
+            <Check className="w-5 h-5 text-ubii-ok" strokeWidth={2} />
+          )
+        }
+        size="sm"
+      >
+        <div className="space-y-4">
+          <p className="text-body text-ubii-ink">
+            {done === 'queued'
+              ? 'Quedó en la cola del dispositivo. Se enviará automáticamente al recuperar la conexión.'
+              : `Se aplicó a la cuota ${loan.next_installment_number} de ${loan.full_name}.`}
+          </p>
+          <button type="button" onClick={handleClose} className="ubii-btn-primary w-full">
             Entendido
           </button>
         </div>
-      </div>
+      </ModalShell>
     );
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm animate-fade-in">
-      <div className="w-full sm:max-w-md bg-ubii-card border border-ubii-border rounded-t-[32px] sm:rounded-3xl p-6 text-white shadow-2xl max-h-[92vh] overflow-y-auto no-scrollbar animate-slide-up">
-        <div className="w-12 h-1.5 rounded-full bg-slate-700 mx-auto mb-4 sm:hidden" />
-
-        <div className="flex items-center justify-between mb-5">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-ubii-emerald/20 flex items-center justify-center">
-              <Banknote className="w-4 h-4 text-ubii-emerald" />
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-white">Registrar Cobranza</h2>
-              <span className="text-xs text-slate-400">{loan.full_name}</span>
-            </div>
-          </div>
-          <button
-            onClick={handleClose}
-            className="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center text-slate-400 hover:text-white transition"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
+    <ModalShell
+      isOpen={isOpen}
+      onClose={handleClose}
+      title="Registrar cobranza"
+      subtitle={loan.full_name}
+      icon={<Banknote className="w-5 h-5" strokeWidth={1.75} />}
+    >
+      <div className="space-y-4">
         {/* Resumen de la cuota */}
-        <div className="p-4 rounded-2xl bg-ubii-cardElevated border border-white/5 mb-4">
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-slate-400">Cuota #{loan.next_installment_number}</span>
-            <span className="text-slate-400">
-              Vence {loan.next_due_date ? new Date(loan.next_due_date).toLocaleDateString('es-VE') : '-'}
-            </span>
+        <div className="ubii-inset-box p-3">
+          <div className="flex items-center justify-between gap-3 text-meta text-ubii-muted">
+            <span>Cuota {loan.next_installment_number}</span>
+            <span>Vence {loan.next_due_date ? formatDate(loan.next_due_date) : '—'}</span>
           </div>
-          <div className="flex items-center justify-between mt-2">
-            <span className="text-xs font-bold text-white">Monto a cobrar</span>
-            <span className="text-xl font-black text-ubii-emerald">{fmt(suggested)}</span>
+          <div className="mt-2 flex items-baseline justify-between gap-3">
+            <span className="text-body font-semibold text-ubii-ink">Monto a cobrar</span>
+            <span className="text-h1 ubii-num text-ubii-ink">{fmt(suggested)}</span>
           </div>
           {loan.remaining_amount > 0 && (
-            <div className="flex items-center justify-between text-[11px] mt-2 pt-2 border-t border-white/5">
-              <span className="text-slate-500">Saldo total del credito</span>
-              <span className="font-bold text-slate-300">{fmt(loan.remaining_amount)}</span>
+            <div className="mt-2 pt-2 border-t border-ubii-border flex items-center justify-between gap-3 text-meta">
+              <span className="text-ubii-muted">Saldo total del crédito</span>
+              <span className="ubii-num font-semibold text-ubii-ink">{fmt(loan.remaining_amount)}</span>
             </div>
           )}
         </div>
 
-        {/* Monto recibido */}
-        <div className="mb-4">
-          <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+        <div>
+          <label htmlFor="collection-amount" className="ubii-label">
             Monto recibido
           </label>
           <div className="relative">
-            <span className="absolute inset-y-0 left-3.5 flex items-center text-slate-400 font-bold text-sm">
-              $
-            </span>
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-body font-semibold text-ubii-muted">$</span>
             <input
+              id="collection-amount"
+              name="amount"
               type="number"
               inputMode="decimal"
+              autoComplete="off"
               step="0.01"
               min="0"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               placeholder={suggested.toFixed(2)}
-              className="w-full bg-ubii-cardElevated border border-white/10 rounded-2xl pl-8 pr-4 py-3.5 text-lg font-bold text-white placeholder-slate-600 focus:outline-none focus:border-ubii-cyan/50"
+              className="ubii-input pl-7 text-h2 ubii-num"
             />
           </div>
           {suggested > 0 && (
             <button
+              type="button"
               onClick={() => setAmount(suggested.toFixed(2))}
-              className="mt-2 text-[11px] font-bold text-ubii-cyan hover:underline"
+              className="ubii-btn-ghost -ml-3 mt-1 min-h-0 py-1"
             >
-              Usar el monto exacto ({fmt(suggested)})
+              <span className="ubii-num">Usar el monto exacto ({fmt(suggested)})</span>
             </button>
           )}
         </div>
 
-        {/* Metodo de pago */}
-        <div className="mb-4">
-          <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-            Metodo de pago
-          </label>
-          <div className="grid grid-cols-3 gap-2">
+        <div>
+          <span id="collection-method-label" className="ubii-label">
+            Método de pago
+          </span>
+          <div role="group" aria-labelledby="collection-method-label" className="grid grid-cols-3 gap-2">
             {(
               [
-                { id: 'efectivo_campo', label: 'Efectivo', icon: Banknote },
-                { id: 'pago_movil', label: 'Pago Movil', icon: Smartphone },
-                { id: 'transferencia', label: 'Transfer.', icon: FileText },
+                { id: 'efectivo_campo', label: 'Efectivo en campo', icon: Banknote },
+                { id: 'pago_movil', label: 'Pago Móvil', icon: Smartphone },
+                { id: 'transferencia', label: 'Transferencia', icon: FileText },
               ] as const
             ).map((m) => {
               const Icon = m.icon;
@@ -272,88 +255,91 @@ export function StaffCollectionModal({
               return (
                 <button
                   key={m.id}
+                  type="button"
                   onClick={() => setMethod(m.id)}
-                  className={`py-2.5 rounded-2xl border flex flex-col items-center gap-1 transition ${
+                  aria-pressed={active}
+                  className={`min-h-[64px] px-2 py-2 rounded-md border flex flex-col items-center justify-center gap-1.5 text-center transition-colors duration-150 ease-ubii ${
                     active
-                      ? 'bg-ubii-cyan/15 border-ubii-cyan/40 text-ubii-cyan'
-                      : 'bg-ubii-cardElevated border-white/5 text-slate-400'
+                      ? 'bg-ubii-inset border-ubii-accent text-ubii-accent'
+                      : 'bg-ubii-surface border-ubii-border text-ubii-ink hover:bg-ubii-inset/60'
                   }`}
                 >
-                  <Icon className="w-4 h-4" />
-                  <span className="text-[10px] font-bold">{m.label}</span>
+                  <Icon className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
+                  <span className="text-meta font-semibold leading-tight">{m.label}</span>
                 </button>
               );
             })}
           </div>
         </div>
 
-        {/* Referencia */}
-        <div className="mb-4">
-          <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+        <div>
+          <label htmlFor="collection-reference" className="ubii-label">
             Referencia bancaria (opcional)
           </label>
           <input
+            id="collection-reference"
+            name="reference"
             type="text"
+            autoComplete="off"
+            spellCheck={false}
             value={reference}
             onChange={(e) => setReference(e.target.value)}
-            placeholder="Si pago por pago movil o transferencia"
-            className="w-full bg-ubii-cardElevated border border-white/10 rounded-2xl px-4 py-3 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-ubii-cyan/50"
+            placeholder="Si pagó por Pago Móvil o transferencia"
+            className="ubii-input"
           />
         </div>
 
-        {/* Notas */}
-        <div className="mb-4">
-          <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+        <div>
+          <label htmlFor="collection-notes" className="ubii-label">
             Notas de la visita (opcional)
           </label>
           <textarea
+            id="collection-notes"
+            name="notes"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             rows={2}
-            placeholder="Ej: pago parcial, promised a la promesa..."
-            className="w-full bg-ubii-cardElevated border border-white/10 rounded-2xl px-4 py-3 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-ubii-cyan/50 resize-none"
+            placeholder="Pago parcial, compromiso de pago…"
+            className="ubii-input h-auto py-2 resize-none"
           />
         </div>
 
-        {/* Aviso offline */}
         {!navigator.onLine && (
-          <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-2 text-[11px] text-amber-300 mb-4">
-            <CloudOff className="w-4 h-4 flex-shrink-0 mt-0.5" />
+          <p className="ubii-notice-warn">
+            <CloudOff className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden="true" />
             <span>
-              Sin conexion. La cobranza se guardara en el dispositivo y se enviara sola al recuperar la
-              senal.
+              Sin conexión. La cobranza se guardará en el dispositivo y se enviará sola al recuperar la señal.
             </span>
-          </div>
+          </p>
         )}
 
         {error && (
-          <div className="p-3 rounded-2xl bg-rose-500/10 border border-rose-500/30 flex items-start gap-2 text-[11px] text-rose-300 mb-4">
-            <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+          <p role="alert" className="ubii-notice-danger">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden="true" />
             <span>{error}</span>
-          </div>
+          </p>
         )}
 
-        <button
-          onClick={handleSubmit}
-          disabled={isSubmitting}
-          className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-ubii-purple to-ubii-cyan text-black font-extrabold text-xs flex items-center justify-center gap-2 hover:opacity-95 transition disabled:opacity-50"
-        >
+        <button type="button" onClick={handleSubmit} disabled={isSubmitting} className="ubii-btn-primary w-full">
           {isSubmitting ? (
-            <div className="w-4 h-4 border-2 border-black border-t-transparent rounded-full animate-spin" />
+            <>
+              <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+              <span>Registrando…</span>
+            </>
           ) : (
             <>
-              <Check className="w-4 h-4" />
-              <span>Registrar Cobranza</span>
+              <Check className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
+              <span>Registrar cobranza</span>
             </>
           )}
         </button>
 
         {staff.queuePending > 0 && (
-          <p className="text-[10px] text-slate-500 text-center mt-3">
-            {staff.queuePending} operacion(es) esperando envio
+          <p className="text-meta text-ubii-muted text-center">
+            {staff.queuePending} {staff.queuePending === 1 ? 'operación espera' : 'operaciones esperan'} envío
           </p>
         )}
       </div>
-    </div>
+    </ModalShell>
   );
 }

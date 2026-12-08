@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { ShieldCheck, Zap, AlertCircle } from 'lucide-react';
-import confetti from 'canvas-confetti';
+import { AlertCircle, Check } from 'lucide-react';
 import { authService, RegisterPayload } from '../services/authService';
 import { getDeviceFingerprint, getClientIpAddress } from '../utils/fingerprint';
 import { CameraCaptureModal } from './CameraCaptureModal';
+import { UbiiLogo } from './ui/Logo';
+import { fireConfetti } from '../utils/celebration';
 import {
   AuthLoginForm,
   AuthStepIdentity,
@@ -18,7 +19,39 @@ interface AuthScreenProps {
   onExploreDemo: () => void;
 }
 
-export function AuthScreen({ onSuccess, onExploreDemo }: AuthScreenProps) {
+const STEP_TITLES: Record<number, string> = {
+  1: 'Identificación',
+  2: 'Código de seguridad',
+  3: 'Verificación de identidad',
+  4: 'Perfil y contraseña',
+};
+
+const REQUIREMENTS = [
+  'Cédula de identidad vigente',
+  'Teléfono móvil venezolano (0412, 0414, 0424, 0416 o 0426)',
+  'Foto de la cédula y selfie en vivo para la verificación de identidad',
+];
+
+const Requirements: React.FC<{ tone?: 'light' | 'ink' }> = ({ tone = 'ink' }) => {
+  const muted = tone === 'light' ? 'text-ubii-ground/80' : 'text-ubii-muted';
+  const strong = tone === 'light' ? 'text-ubii-ground' : 'text-ubii-ink';
+  return (
+    <div>
+      <h2 className={`text-h2 ${strong}`}>Qué necesitas para abrir tu cuenta</h2>
+      <ul className="mt-3 space-y-2">
+        {REQUIREMENTS.map((item) => (
+          <li key={item} className="flex items-start gap-2.5 text-body">
+            <Check className={`w-4 h-4 shrink-0 mt-1 ${tone === 'light' ? 'text-ubii-ground' : 'text-ubii-accent'}`} strokeWidth={2} aria-hidden="true" />
+            <span className={muted}>{item}</span>
+          </li>
+        ))}
+      </ul>
+      <p className={`mt-3 text-meta ${muted}`}>Acreditación el mismo día tras validación.</p>
+    </div>
+  );
+};
+
+export function AuthScreen({ onSuccess }: AuthScreenProps) {
   const [mode, setMode] = useState<'register' | 'login'>('register');
   const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(1);
   const [isLoading, setIsLoading] = useState(false);
@@ -282,13 +315,8 @@ export function AuthScreen({ onSuccess, onExploreDemo }: AuthScreenProps) {
         );
       }
 
-      // Trigger Confetti Celebration!
-      confetti({
-        particleCount: 100,
-        spread: 70,
-        origin: { y: 0.6 },
-        colors: ['#7B2CBF', '#9D4EDD', '#00F0FF', '#FFB703', '#10B981'],
-      });
+      // Celebracion: no se lanza si la persona pidio menos movimiento.
+      fireConfetti({ particleCount: 70, spread: 60 });
 
       setStep(5);
     } catch (err: any) {
@@ -356,206 +384,205 @@ export function AuthScreen({ onSuccess, onExploreDemo }: AuthScreenProps) {
   };
 
   return (
-    <div className="min-h-screen bg-[#0B0E14] text-white flex flex-col justify-between px-4 py-6 max-w-md mx-auto relative overflow-hidden">
-      {/* Background Neon ambient glows */}
-      <div className="absolute -top-32 -left-32 w-80 h-80 bg-[#7B2CBF]/20 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute top-1/3 -right-32 w-80 h-80 bg-[#00F0FF]/15 rounded-full blur-3xl pointer-events-none" />
+    <div className="min-h-screen bg-ubii-ground text-ubii-ink">
+      <div className="mx-auto max-w-[480px] min-[900px]:max-w-none min-[900px]:grid min-[900px]:grid-cols-12 min-[900px]:min-h-screen">
+        {/* Panel de identidad: en escritorio es la columna izquierda; en movil, la cabecera. */}
+        <aside className="px-4 pt-5 pb-4 min-[900px]:col-span-5 min-[900px]:px-10 min-[900px]:py-12 min-[900px]:bg-ubii-ledger min-[900px]:text-ubii-ground min-[900px]:border-r min-[900px]:border-ubii-ledger-border min-[900px]:flex min-[900px]:flex-col">
+          <div>
+            <UbiiLogo className="min-[900px]:hidden" />
+            <UbiiLogo tone="light" className="hidden min-[900px]:inline-flex" />
 
-      {/* Top Bar / Brand */}
-      <div className="relative z-10">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-[#7B2CBF] to-[#00F0FF] flex items-center justify-center shadow-lg shadow-[#7B2CBF]/30">
-              <Zap className="w-5 h-5 text-white fill-white" />
-            </div>
-            <div>
-              <span className="text-xl font-black tracking-tight text-white">ubii</span>
-              <span className="text-xs ml-1.5 px-2 py-0.5 rounded-full bg-[#7B2CBF]/30 text-[#00F0FF] border border-[#7B2CBF]/40 font-bold tracking-wider">
-                CRÉDITO
-              </span>
-            </div>
+            <h1 className="mt-3 text-h1 text-ubii-ink min-[900px]:mt-10 min-[900px]:text-[1.75rem] min-[900px]:text-ubii-ground">
+              Microcrédito bimonetario en USD y Bs.
+            </h1>
+            <p className="mt-2 text-body text-ubii-muted min-[900px]:text-ubii-ground/80">
+              Solicita tu línea de crédito y recíbela en tu cuenta bancaria o Pago Móvil, a la tasa oficial del BCV.
+            </p>
           </div>
 
-          <div className="flex items-center gap-1.5 text-xs text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-full border border-emerald-500/20">
-            <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Seguridad Bancaria</span>
+          <div className="hidden min-[900px]:block mt-10">
+            <Requirements tone="light" />
           </div>
-        </div>
 
-        {/* Auth Toggle (Only in steps 1-4 or login) */}
-        {step !== 5 && (
-          <div className="grid grid-cols-2 p-1 bg-[#131823] rounded-2xl border border-white/10 mb-6">
-            <button
-              onClick={() => {
-                setMode('register');
-                setErrorMessage(null);
-              }}
-              className={`py-2.5 text-sm font-bold rounded-xl transition-all ${
-                mode === 'register'
-                  ? 'bg-gradient-to-r from-[#7B2CBF] to-[#9D4EDD] text-white shadow-md shadow-[#7B2CBF]/30'
-                  : 'text-gray-400 hover:text-white'
-              }`}
-            >
-              Crear Cuenta
-            </button>
-            <button
-              onClick={() => {
-                setMode('login');
-                setErrorMessage(null);
-              }}
-              className={`py-2.5 text-sm font-bold rounded-xl transition-all ${
-                mode === 'login'
-                  ? 'bg-gradient-to-r from-[#7B2CBF] to-[#9D4EDD] text-white shadow-md shadow-[#7B2CBF]/30'
-                  : 'text-gray-400 hover:text-white'
-              }`}
-            >
-              Iniciar Sesión
-            </button>
-          </div>
-        )}
-      </div>
+          <p className="hidden min-[900px]:block mt-auto pt-10 text-meta text-ubii-ground/70">
+            Operaciones de crédito regidas por la normativa prudencial de la Superintendencia de las Instituciones
+            del Sector Bancario (SUDEBAN). Tasa de cambio: publicación oficial del Banco Central de Venezuela.
+          </p>
+        </aside>
 
-      {/* Main Container */}
-      <div className="relative z-10 flex-1 flex flex-col justify-center">
-        {/* Error notification alert */}
-        {errorMessage && (
-          <div className="mb-4 p-3.5 bg-rose-500/15 border border-rose-500/30 rounded-2xl flex items-center gap-3 text-rose-300 text-xs animate-shake">
-            <AlertCircle className="w-5 h-5 shrink-0 text-rose-400" />
-            <p className="flex-1 font-medium">{errorMessage}</p>
-          </div>
-        )}
-
-        {/* Login Form */}
-        {mode === 'login' && step !== 5 && (
-          <AuthLoginForm
-            loginIdentifier={loginIdentifier}
-            onChangeIdentifier={setLoginIdentifier}
-            loginPassword={loginPassword}
-            onChangePassword={setLoginPassword}
-            showLoginPassword={showLoginPassword}
-            onToggleShowPassword={() => setShowLoginPassword((prev) => !prev)}
-            isLoading={isLoading}
-            onSubmit={handleLoginSubmit}
-          />
-        )}
-
-        {/* Registration Wizard */}
-        {mode === 'register' && (
-          <div className="bg-[#131823]/90 border border-white/10 rounded-3xl p-6 backdrop-blur-xl shadow-2xl">
-            {step < 5 && (
-              <div className="mb-6">
-                <div className="flex items-center justify-between text-xs font-bold text-gray-400 mb-2">
-                  <span>Paso {step} de 4</span>
-                  <span className="text-[#00F0FF]">
-                    {step === 1 && '1. Identificación'}
-                    {step === 2 && '2. Validación OTP'}
-                    {step === 3 && '3. KYC Biométrico'}
-                    {step === 4 && '4. Perfil y Seguridad'}
-                  </span>
-                </div>
-                <div className="grid grid-cols-4 gap-2">
-                  <div
-                    className={`h-1.5 rounded-full transition-all ${
-                      step >= 1 ? 'bg-gradient-to-r from-[#7B2CBF] to-[#00F0FF]' : 'bg-gray-800'
-                    }`}
-                  />
-                  <div
-                    className={`h-1.5 rounded-full transition-all ${
-                      step >= 2 ? 'bg-gradient-to-r from-[#7B2CBF] to-[#00F0FF]' : 'bg-gray-800'
-                    }`}
-                  />
-                  <div
-                    className={`h-1.5 rounded-full transition-all ${
-                      step >= 3 ? 'bg-gradient-to-r from-[#7B2CBF] to-[#00F0FF]' : 'bg-gray-800'
-                    }`}
-                  />
-                  <div
-                    className={`h-1.5 rounded-full transition-all ${
-                      step >= 4 ? 'bg-gradient-to-r from-[#7B2CBF] to-[#00F0FF]' : 'bg-gray-800'
-                    }`}
-                  />
-                </div>
+        {/* Columna del formulario */}
+        <div className="px-4 pb-8 min-[900px]:col-span-7 min-[900px]:px-10 min-[900px]:py-12 min-[900px]:flex min-[900px]:flex-col min-[900px]:justify-center">
+          <div className="w-full min-[900px]:max-w-md min-[900px]:mx-auto">
+            {/* Pestanas: borde inferior de 2 px en la activa */}
+            {step !== 5 && (
+              <div role="tablist" aria-label="Tipo de acceso" className="flex border-b border-ubii-border mb-5">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'register'}
+                  onClick={() => {
+                    setMode('register');
+                    setErrorMessage(null);
+                  }}
+                  className={`flex-1 min-h-[44px] px-3 -mb-px border-b-2 text-body transition-colors duration-150 ease-ubii ${
+                    mode === 'register'
+                      ? 'border-ubii-accent text-ubii-accent font-semibold'
+                      : 'border-transparent text-ubii-muted hover:text-ubii-ink'
+                  }`}
+                >
+                  Crear cuenta
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === 'login'}
+                  onClick={() => {
+                    setMode('login');
+                    setErrorMessage(null);
+                  }}
+                  className={`flex-1 min-h-[44px] px-3 -mb-px border-b-2 text-body transition-colors duration-150 ease-ubii ${
+                    mode === 'login'
+                      ? 'border-ubii-accent text-ubii-accent font-semibold'
+                      : 'border-transparent text-ubii-muted hover:text-ubii-ink'
+                  }`}
+                >
+                  Iniciar sesión
+                </button>
               </div>
             )}
 
-            {step === 1 && (
-              <AuthStepIdentity
-                cedulaType={cedulaType}
-                onChangeCedulaType={setCedulaType}
-                cedulaNumber={cedulaNumber}
-                onChangeCedulaNumber={setCedulaNumber}
-                phonePrefix={phonePrefix}
-                onChangePhonePrefix={setPhonePrefix}
-                phoneNumber={phoneNumber}
-                onChangePhoneNumber={setPhoneNumber}
-                email={email}
-                onChangeEmail={setEmail}
+            {errorMessage && (
+              <div role="alert" className="ubii-notice-danger mb-4">
+                <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden="true" />
+                <p className="text-body">{errorMessage}</p>
+              </div>
+            )}
+
+            {mode === 'login' && step !== 5 && (
+              <AuthLoginForm
+                loginIdentifier={loginIdentifier}
+                onChangeIdentifier={setLoginIdentifier}
+                loginPassword={loginPassword}
+                onChangePassword={setLoginPassword}
+                showLoginPassword={showLoginPassword}
+                onToggleShowPassword={() => setShowLoginPassword((prev) => !prev)}
                 isLoading={isLoading}
-                onSubmit={handleNextToStep2}
+                onSubmit={handleLoginSubmit}
               />
             )}
 
-            {step === 2 && (
-              <AuthStepOtp
-                phonePrefix={phonePrefix}
-                phoneNumber={phoneNumber}
-                otpCode={otpCode}
-                onChangeOtpCode={setOtpCode}
-                otpSentCode={otpSentCode}
-                otpCountdown={otpCountdown}
-                formatCountdown={formatCountdown}
-                onResendOtp={handleResendOtp}
-                onBack={() => setStep(1)}
-                onSubmit={handleVerifyOtp}
-                isLoading={isLoading}
-              />
+            {mode === 'register' && (
+              <div className="ubii-card p-5">
+                {step < 5 && (
+                  <div className="mb-5">
+                    <p className="text-meta text-ubii-muted">
+                      Paso <span className="ubii-num font-semibold text-ubii-ink">{step}</span> de 4 ·{' '}
+                      <span className="font-semibold text-ubii-ink">{STEP_TITLES[step]}</span>
+                    </p>
+                    <div
+                      role="progressbar"
+                      aria-label="Paso del registro"
+                      aria-valuenow={step}
+                      aria-valuemin={1}
+                      aria-valuemax={4}
+                      className="mt-2 grid grid-cols-4 gap-1.5"
+                    >
+                      {[1, 2, 3, 4].map((index) => (
+                        <span
+                          key={index}
+                          className={`h-1.5 rounded-full ${index <= step ? 'bg-ubii-accent' : 'bg-ubii-inset'}`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {step === 1 && (
+                  <AuthStepIdentity
+                    cedulaType={cedulaType}
+                    onChangeCedulaType={setCedulaType}
+                    cedulaNumber={cedulaNumber}
+                    onChangeCedulaNumber={setCedulaNumber}
+                    phonePrefix={phonePrefix}
+                    onChangePhonePrefix={setPhonePrefix}
+                    phoneNumber={phoneNumber}
+                    onChangePhoneNumber={setPhoneNumber}
+                    email={email}
+                    onChangeEmail={setEmail}
+                    isLoading={isLoading}
+                    onSubmit={handleNextToStep2}
+                  />
+                )}
+
+                {step === 2 && (
+                  <AuthStepOtp
+                    phonePrefix={phonePrefix}
+                    phoneNumber={phoneNumber}
+                    otpCode={otpCode}
+                    onChangeOtpCode={setOtpCode}
+                    otpSentCode={otpSentCode}
+                    otpCountdown={otpCountdown}
+                    formatCountdown={formatCountdown}
+                    onResendOtp={handleResendOtp}
+                    onBack={() => setStep(1)}
+                    onSubmit={handleVerifyOtp}
+                    isLoading={isLoading}
+                  />
+                )}
+
+                {step === 3 && (
+                  <AuthStepBiometrics
+                    cedulaPhoto={cedulaPhoto}
+                    selfiePhoto={selfiePhoto}
+                    onOpenCedulaCamera={handleOpenCedulaCamera}
+                    onOpenSelfieCamera={handleOpenSelfieCamera}
+                    onBack={() => setStep(2)}
+                    onNext={handleNextToStep4}
+                  />
+                )}
+
+                {step === 4 && (
+                  <AuthStepPersonalProfile
+                    firstName={firstName}
+                    onChangeFirstName={setFirstName}
+                    lastName={lastName}
+                    onChangeLastName={setLastName}
+                    birthDate={birthDate}
+                    onChangeBirthDate={setBirthDate}
+                    occupation={occupation}
+                    onChangeOccupation={setOccupation}
+                    monthlyIncome={monthlyIncome}
+                    onChangeMonthlyIncome={setMonthlyIncome}
+                    password={password}
+                    onChangePassword={setPassword}
+                    confirmPassword={confirmPassword}
+                    onChangeConfirmPassword={setConfirmPassword}
+                    showPassword={showPassword}
+                    onToggleShowPassword={() => setShowPassword((prev) => !prev)}
+                    termsAccepted={termsAccepted}
+                    onChangeTermsAccepted={setTermsAccepted}
+                    isLoading={isLoading}
+                    onBack={() => setStep(3)}
+                    onSubmit={handleCompleteRegistration}
+                  />
+                )}
+
+                {step === 5 && (
+                  <AuthStepCelebration firstName={firstName} onFinish={handleFinishOnboarding} />
+                )}
+              </div>
             )}
 
-            {step === 3 && (
-              <AuthStepBiometrics
-                cedulaPhoto={cedulaPhoto}
-                selfiePhoto={selfiePhoto}
-                onOpenCedulaCamera={handleOpenCedulaCamera}
-                onOpenSelfieCamera={handleOpenSelfieCamera}
-                onBack={() => setStep(2)}
-                onNext={handleNextToStep4}
-              />
-            )}
-
-            {step === 4 && (
-              <AuthStepPersonalProfile
-                firstName={firstName}
-                onChangeFirstName={setFirstName}
-                lastName={lastName}
-                onChangeLastName={setLastName}
-                birthDate={birthDate}
-                onChangeBirthDate={setBirthDate}
-                occupation={occupation}
-                onChangeOccupation={setOccupation}
-                monthlyIncome={monthlyIncome}
-                onChangeMonthlyIncome={setMonthlyIncome}
-                password={password}
-                onChangePassword={setPassword}
-                confirmPassword={confirmPassword}
-                onChangeConfirmPassword={setConfirmPassword}
-                showPassword={showPassword}
-                onToggleShowPassword={() => setShowPassword((prev) => !prev)}
-                termsAccepted={termsAccepted}
-                onChangeTermsAccepted={setTermsAccepted}
-                isLoading={isLoading}
-                onBack={() => setStep(3)}
-                onSubmit={handleCompleteRegistration}
-              />
-            )}
-
-            {step === 5 && (
-              <AuthStepCelebration
-                firstName={firstName}
-                onFinish={handleFinishOnboarding}
-              />
-            )}
+            {/* Movil: requisitos y nota regulatoria debajo del formulario, sin huecos muertos. */}
+            <div className="mt-6 space-y-4 min-[900px]:hidden">
+              <Requirements />
+              <p className="text-meta text-ubii-muted">
+                Operaciones de crédito regidas por la normativa prudencial de SUDEBAN. Tasa de cambio: publicación
+                oficial del Banco Central de Venezuela.
+              </p>
+            </div>
           </div>
-        )}
+        </div>
       </div>
 
       {/* Camera Capture Modal */}

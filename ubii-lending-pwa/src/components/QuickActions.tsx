@@ -1,5 +1,5 @@
 import React from 'react';
-import { PlusCircle, CreditCard, Send, QrCode, Calculator, Coins } from 'lucide-react';
+import { PlusCircle, Receipt, Send, QrCode, Calculator, Coins } from 'lucide-react';
 
 interface QuickActionsProps {
   onRequestLoan: () => void;
@@ -19,88 +19,37 @@ export const QuickActions: React.FC<QuickActionsProps> = ({
   onOpenSimulator,
 }) => {
   const actions = [
-    {
-      id: 'request',
-      label: 'Pedir Préstamo',
-      icon: PlusCircle,
-      onClick: onRequestLoan,
-      bg: 'bg-ubii-purple/20 text-ubii-purpleLight border-ubii-purple/30',
-      badge: '1 Clic',
-    },
-    {
-      id: 'pay',
-      label: 'Pagar Cuota',
-      icon: CreditCard,
-      onClick: onPayInstallment,
-      bg: 'bg-ubii-emerald/20 text-ubii-emerald border-ubii-emerald/30',
-      badge: null,
-    },
-    {
-      id: 'p2p',
-      label: 'Transferir P2P',
-      icon: Send,
-      onClick: onOpenP2P,
-      bg: 'bg-ubii-cyan/20 text-ubii-cyan border-ubii-cyan/30',
-      badge: 'Cero Fee',
-    },
-    {
-      id: 'receive',
-      label: 'Cobrar / QR',
-      icon: QrCode,
-      onClick: onOpenReceive,
-      bg: 'bg-teal-500/20 text-teal-300 border-teal-500/30',
-      badge: null,
-    },
-    {
-      id: 'binance',
-      label: 'Binance Pay',
-      icon: Coins,
-      onClick: onOpenBinancePay,
-      bg: 'bg-[#F3BA2F]/20 text-[#F3BA2F] border-[#F3BA2F]/30',
-      badge: 'USDT',
-    },
-    {
-      id: 'simulator',
-      label: 'Simulador',
-      icon: Calculator,
-      onClick: onOpenSimulator,
-      bg: 'bg-slate-800 text-slate-300 border-slate-700',
-      badge: null,
-    },
+    { id: 'request', label: 'Solicitar', icon: PlusCircle, onClick: onRequestLoan, tone: 'text-ubii-accent' },
+    { id: 'pay', label: 'Pagar cuota', icon: Receipt, onClick: onPayInstallment, tone: 'text-ubii-accent' },
+    { id: 'p2p', label: 'Enviar P2P', icon: Send, onClick: onOpenP2P, tone: 'text-ubii-accent' },
+    { id: 'receive', label: 'Cobrar / QR', icon: QrCode, onClick: onOpenReceive, tone: 'text-ubii-accent' },
+    // Binance Pay es un canal externo: se marca en ambar neutro, no como accion primaria.
+    { id: 'binance', label: 'Binance Pay', icon: Coins, onClick: onOpenBinancePay, tone: 'text-ubii-warn' },
+    { id: 'simulator', label: 'Simulador', icon: Calculator, onClick: onOpenSimulator, tone: 'text-ubii-accent' },
   ];
 
   return (
-    <div className="px-5 mt-4">
-      <div className="flex items-center justify-between mb-2.5">
-        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400">Servicios y Operaciones</h2>
-      </div>
+    <section aria-labelledby="quick-actions-title">
+      <h2 id="quick-actions-title" className="text-h2 text-ubii-ink mb-3">
+        Operaciones
+      </h2>
 
-      <div className="grid grid-cols-3 gap-2">
-        {actions.map((act) => {
-          const Icon = act.icon;
+      <div className="grid grid-cols-3 lg:grid-cols-6 gap-2">
+        {actions.map((action) => {
+          const Icon = action.icon;
           return (
             <button
-              key={act.id}
-              onClick={act.onClick}
-              className="flex flex-col items-center justify-center p-2.5 rounded-2xl bg-ubii-card border border-ubii-border hover:border-slate-600 active:scale-95 transition-all text-center group"
+              key={action.id}
+              type="button"
+              onClick={action.onClick}
+              className="ubii-card min-h-[88px] p-3 flex flex-col items-center justify-center gap-2 text-center transition-colors duration-150 ease-ubii hover:bg-ubii-inset/60 active:bg-ubii-inset"
             >
-              <div
-                className={`w-11 h-11 rounded-2xl flex items-center justify-center mb-1.5 border ${act.bg} group-hover:scale-105 transition-transform relative`}
-              >
-                <Icon className="w-5 h-5" />
-                {act.badge && (
-                  <span className="absolute -top-1.5 -right-1 px-1.5 py-0.2 bg-gradient-to-r from-ubii-purple to-ubii-cyan text-black font-extrabold text-[7.5px] rounded-full uppercase tracking-tighter shadow-sm">
-                    {act.badge}
-                  </span>
-                )}
-              </div>
-              <span className="text-[11px] font-semibold text-slate-200 leading-tight">
-                {act.label}
-              </span>
+              <Icon className={`w-5 h-5 ${action.tone}`} strokeWidth={1.75} aria-hidden="true" />
+              <span className="text-meta font-semibold text-ubii-ink leading-tight">{action.label}</span>
             </button>
           );
         })}
       </div>
-    </div>
+    </section>
   );
 };

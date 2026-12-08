@@ -1,6 +1,9 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+// Tipografia auto-hospedada: la PWA debe funcionar sin red y sin CDN.
+import '@fontsource-variable/public-sans/wght.css';
+import '@fontsource-variable/jetbrains-mono/wght.css';
 import './index.css';
 import { registerServiceWorker, captureInstallPrompt } from './services/serviceWorker';
 import { startSyncEngine } from './services/syncEngine';

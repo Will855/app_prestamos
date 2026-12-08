@@ -9,6 +9,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@fontsource-variable/public-sans": "^5.3.1",
     "@supabase/supabase-js": "^2.49.1",
     "@types/qrcode": "^1.5.6",
     "canvas-confetti": "^1.9.4",

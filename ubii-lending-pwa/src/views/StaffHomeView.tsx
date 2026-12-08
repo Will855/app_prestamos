@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  Wallet,
   TrendingUp,
   AlertTriangle,
   RefreshCw,
@@ -10,17 +9,19 @@ import {
   Banknote,
   ChevronRight,
   ShieldAlert,
+  Wallet,
 } from 'lucide-react';
 import { useUbiiStaff } from '../hooks/useUbiiStaff';
 import type { StaffPortfolio } from '../services/staffService';
+import { STAFF_ROLE_LABELS } from '../services/permissions';
+import { formatUSD } from '../utils/format';
 
 interface StaffHomeViewProps {
   onNavigateTab: (tab: 'portfolio' | 'borrowers' | 'delinquency' | 'audit') => void;
   onToast?: (msg: string) => void;
 }
 
-const fmt = (n: number | string | undefined | null): string =>
-  `$${Number(n || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const fmt = formatUSD;
 
 /**
  * Dashboard del prestamista.
@@ -34,26 +35,26 @@ export function StaffHomeView({ onNavigateTab, onToast }: StaffHomeViewProps) {
 
   if (staff.isLoading && !staff.portfolio) {
     return (
-      <main className="p-5 animate-fade-in space-y-4 pb-20">
-        <div className="pt-2">
-          <h1 className="text-xl font-extrabold text-white">Mi Cartera</h1>
-          <p className="text-xs text-slate-400">Cargando tu cartera...</p>
+      <section className="px-4 md:px-0 py-4 md:py-6 space-y-4" aria-busy="true">
+        <div>
+          <h1 className="text-h1 text-ubii-ink">Mi cartera</h1>
+          <p className="text-meta text-ubii-muted mt-1">Cargando tu cartera…</p>
         </div>
-        <div className="h-32 rounded-3xl bg-ubii-card border border-ubii-border animate-pulse" />
-        <div className="h-24 rounded-3xl bg-ubii-card border border-ubii-border animate-pulse" />
-      </main>
+        <div className="ubii-skeleton h-36" />
+        <div className="ubii-skeleton h-24" />
+      </section>
     );
   }
 
   if (staff.error && !staff.identity) {
     return (
-      <main className="p-5 animate-fade-in pb-20">
-        <div className="p-6 rounded-3xl bg-ubii-card border border-rose-500/30 text-center space-y-3">
-          <ShieldAlert className="w-10 h-10 text-rose-400 mx-auto" />
-          <h2 className="text-sm font-bold text-white">Acceso de personal no disponible</h2>
-          <p className="text-xs text-slate-400">{staff.error}</p>
+      <section className="px-4 md:px-0 py-4 md:py-6">
+        <div className="ubii-card p-6 text-center">
+          <ShieldAlert className="w-8 h-8 text-ubii-danger mx-auto" strokeWidth={1.75} aria-hidden="true" />
+          <h1 className="text-h2 text-ubii-ink mt-3">Acceso de personal no disponible</h1>
+          <p className="text-meta text-ubii-muted mt-1">{staff.error}</p>
         </div>
-      </main>
+      </section>
     );
   }
 
@@ -73,204 +74,192 @@ export function StaffHomeView({ onNavigateTab, onToast }: StaffHomeViewProps) {
   };
 
   return (
-    <main className="p-5 animate-fade-in space-y-4 pb-20">
-      {/* Cabecera del prestamista */}
-      <div className="pt-2 flex items-start justify-between">
+    <section className="px-4 md:px-0 py-4 md:py-6 space-y-4 md:space-y-6">
+      <div className="flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-extrabold text-white">Mi Cartera</h1>
-          <p className="text-xs text-slate-400">
+          <h1 className="text-h1 text-ubii-ink">Mi cartera</h1>
+          <p className="text-meta text-ubii-muted mt-1">
             {staff.identity?.fullName}
             {staff.identity?.branch ? ` · ${staff.identity.branch.name}` : ''}
           </p>
         </div>
         <button
+          type="button"
           onClick={() => staff.refreshAll()}
-          className="p-2.5 rounded-xl bg-ubii-card border border-ubii-border text-slate-400 hover:text-white transition"
-          title="Actualizar"
+          className="ubii-icon-btn"
+          aria-label="Actualizar cartera"
         >
-          <RefreshCw className={`w-4 h-4 ${staff.isLoading ? 'animate-spin' : ''}`} />
+          <RefreshCw className={`w-5 h-5 ${staff.isLoading ? 'animate-spin' : ''}`} strokeWidth={1.75} aria-hidden="true" />
         </button>
       </div>
 
       {/* Avisos de estado: red y cola de sincronizacion */}
       {(staff.isOffline || staff.queuePending > 0) && (
-        <div
-          className={`p-3.5 rounded-2xl border flex items-start gap-3 text-xs ${
-            staff.isOffline
-              ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
-              : 'bg-ubii-cyan/10 border-ubii-cyan/30 text-ubii-cyan'
-          }`}
-        >
+        <div role="status" className={staff.isOffline ? 'ubii-notice-warn' : 'ubii-notice-info'}>
           {staff.isOffline ? (
-            <CloudOff className="w-4 h-4 flex-shrink-0 mt-0.5" />
+            <CloudOff className="w-5 h-5 shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden="true" />
           ) : (
-            <CloudUpload className="w-4 h-4 flex-shrink-0 mt-0.5" />
+            <CloudUpload className="w-5 h-5 shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden="true" />
           )}
-          <div className="flex-1">
-            <span className="font-bold block">
+          <div>
+            <p className="text-body font-semibold">
               {staff.isOffline
-                ? 'Modo sin conexion'
-                : `${staff.queuePending} operacion(es) pendiente(s) de enviar`}
-            </span>
-            <span className="text-[11px] opacity-80">
+                ? 'Modo sin conexión'
+                : `${staff.queuePending} ${staff.queuePending === 1 ? 'operación pendiente' : 'operaciones pendientes'} de enviar`}
+            </p>
+            <p className="text-meta mt-0.5">
               {staff.isOffline
-                ? 'Tu trabajo se guarda en el dispositivo y se envia solo cuando vuelva la senal.'
+                ? 'Tu trabajo se guarda en el dispositivo y se envía solo cuando vuelva la señal.'
                 : staff.queueFailed > 0
-                ? `${staff.queueFailed} no se pudieron enviar. Revisa la bandeja de sincronizacion.`
-                : 'Se estan enviando al servidor.'}
-            </span>
+                ? `${staff.queueFailed} no se pudieron enviar. Revisa la bandeja de sincronización.`
+                : 'Se están enviando al servidor.'}
+            </p>
           </div>
         </div>
       )}
 
-      {/* Saldo por cobrar */}
-      <div className="p-5 rounded-3xl bg-ubii-card-gradient border border-white/10 shadow-ubii-purple">
-        <span className="text-[10px] uppercase font-bold tracking-wider text-white/70 block">
-          Saldo por cobrar
-        </span>
-        <span className="text-4xl font-black text-white block mt-1">
-          {fmt(p.outstandingAmount)}
-        </span>
-        <div className="grid grid-cols-3 gap-3 mt-5 pt-4 border-t border-white/15">
-          <div>
-            <span className="text-[10px] text-white/60 block">Colocado</span>
-            <span className="text-sm font-bold text-white">{fmt(p.disbursedAmount)}</span>
-          </div>
-          <div>
-            <span className="text-[10px] text-white/60 block">Cobrado</span>
-            <span className="text-sm font-bold text-emerald-300">{fmt(p.collectedAmount)}</span>
-          </div>
-          <div>
-            <span className="text-[10px] text-white/60 block">Creditos</span>
-            <span className="text-sm font-bold text-white">{p.activeLoans}</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Actividad de hoy */}
-      <div className="grid grid-cols-2 gap-3">
-        <button
-          onClick={() => onNavigateTab('portfolio')}
-          className="p-4 rounded-2xl bg-ubii-card border border-ubii-border text-left hover:border-ubii-cyan/40 transition"
-        >
-          <div className="w-9 h-9 rounded-xl bg-ubii-emerald/20 flex items-center justify-center mb-2">
-            <Banknote className="w-4 h-4 text-ubii-emerald" />
-          </div>
-          <span className="text-[10px] text-slate-400 block uppercase">Cobrado hoy</span>
-          <span className="text-lg font-black text-ubii-emerald block">
-            {fmt(t.collectedToday)}
-          </span>
-        </button>
-
-        <button
-          onClick={() => onNavigateTab('portfolio')}
-          className="p-4 rounded-2xl bg-ubii-card border border-ubii-border text-left hover:border-ubii-cyan/40 transition"
-        >
-          <div className="w-9 h-9 rounded-xl bg-ubii-purple/20 flex items-center justify-center mb-2">
-            <TrendingUp className="w-4 h-4 text-ubii-purpleLight" />
-          </div>
-          <span className="text-[10px] text-slate-400 block uppercase">Colocado hoy</span>
-          <span className="text-lg font-black text-white block">{fmt(t.disbursedToday)}</span>
-        </button>
-      </div>
-
-      {/* Alertas que exigen accion */}
-      {(p.overdueLoans > 0 || t.pendingReconciliation > 0) && (
-        <div className="space-y-2.5">
-          {p.overdueLoans > 0 && (
-            <button
-              onClick={() => onNavigateTab('delinquency')}
-              className="w-full p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 flex items-center gap-3 text-left hover:bg-rose-500/15 transition"
-            >
-              <div className="w-10 h-10 rounded-xl bg-rose-500/20 flex items-center justify-center flex-shrink-0">
-                <AlertTriangle className="w-5 h-5 text-rose-400" />
+      <div className="grid gap-4 md:gap-6 lg:grid-cols-12 items-start">
+        <div className="lg:col-span-7 space-y-4">
+          {/* Saldo por cobrar: unica superficie de tinta en la vista */}
+          <div className="ubii-ledger p-5">
+            <p className="text-meta text-ubii-ground/75">Saldo por cobrar</p>
+            <p className="text-figure ubii-num text-ubii-ground mt-1">{fmt(p.outstandingAmount)}</p>
+            <dl className="mt-4 pt-4 border-t border-ubii-ledger-border grid grid-cols-3 gap-3 text-meta">
+              <div>
+                <dt className="text-ubii-ground/70">Colocado</dt>
+                <dd className="ubii-num font-semibold text-ubii-ground mt-0.5">{fmt(p.disbursedAmount)}</dd>
               </div>
-              <div className="flex-1">
-                <span className="text-sm font-bold text-white block">
-                  {p.overdueLoans} credito(s) en mora
-                </span>
-                <span className="text-[11px] text-slate-400">
-                  Revisa los vencimientos y agenda la cobranza
-                </span>
+              <div>
+                <dt className="text-ubii-ground/70">Cobrado</dt>
+                <dd className="ubii-num font-semibold text-ubii-ground mt-0.5">{fmt(p.collectedAmount)}</dd>
               </div>
-              <ChevronRight className="w-4 h-4 text-slate-500 flex-shrink-0" />
-            </button>
-          )}
+              <div>
+                <dt className="text-ubii-ground/70">Créditos activos</dt>
+                <dd className="ubii-num font-semibold text-ubii-ground mt-0.5">{p.activeLoans}</dd>
+              </div>
+            </dl>
+          </div>
 
-          {t.pendingReconciliation > 0 && (
+          {/* Actividad de hoy */}
+          <div className="grid grid-cols-2 gap-3">
             <button
+              type="button"
               onClick={() => onNavigateTab('portfolio')}
-              className="w-full p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center gap-3 text-left hover:bg-amber-500/15 transition"
+              className="ubii-card p-4 text-left transition-colors duration-150 ease-ubii hover:bg-ubii-inset/60 active:bg-ubii-inset"
             >
-              <div className="w-10 h-10 rounded-xl bg-amber-500/20 flex items-center justify-center flex-shrink-0">
-                <Wallet className="w-5 h-5 text-amber-400" />
-              </div>
-              <div className="flex-1">
-                <span className="text-sm font-bold text-white block">
-                  {t.pendingReconciliation} pago(s) por conciliar
-                </span>
-                <span className="text-[11px] text-slate-400">
-                  Comprobantes recibidos que aun no has validado
-                </span>
-              </div>
-              <ChevronRight className="w-4 h-4 text-slate-500 flex-shrink-0" />
+              <Banknote className="w-5 h-5 text-ubii-ok" strokeWidth={1.75} aria-hidden="true" />
+              <span className="block text-meta text-ubii-muted mt-2">Cobrado hoy</span>
+              <span className="block text-h2 ubii-num text-ubii-ink mt-0.5">{fmt(t.collectedToday)}</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigateTab('portfolio')}
+              className="ubii-card p-4 text-left transition-colors duration-150 ease-ubii hover:bg-ubii-inset/60 active:bg-ubii-inset"
+            >
+              <TrendingUp className="w-5 h-5 text-ubii-accent" strokeWidth={1.75} aria-hidden="true" />
+              <span className="block text-meta text-ubii-muted mt-2">Colocado hoy</span>
+              <span className="block text-h2 ubii-num text-ubii-ink mt-0.5">{fmt(t.disbursedToday)}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="lg:col-span-5 space-y-4">
+          {/* Alertas que exigen accion */}
+          {(p.overdueLoans > 0 || t.pendingReconciliation > 0) && (
+            <div className="space-y-2">
+              {p.overdueLoans > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('delinquency')}
+                  className="w-full p-3.5 rounded-md bg-ubii-danger-bg border border-ubii-danger/30 flex items-center gap-3 text-left transition-colors duration-150 ease-ubii hover:bg-ubii-danger-bg/70"
+                >
+                  <AlertTriangle className="w-5 h-5 text-ubii-danger shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-body font-semibold text-ubii-ink">
+                      {p.overdueLoans} {p.overdueLoans === 1 ? 'crédito en mora' : 'créditos en mora'}
+                    </span>
+                    <span className="block text-meta text-ubii-muted">Revisa los vencimientos y agenda la cobranza</span>
+                  </span>
+                  <ChevronRight className="w-5 h-5 text-ubii-danger shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                </button>
+              )}
+
+              {t.pendingReconciliation > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('portfolio')}
+                  className="w-full p-3.5 rounded-md bg-ubii-warn-bg border border-ubii-warn/30 flex items-center gap-3 text-left transition-colors duration-150 ease-ubii hover:bg-ubii-warn-bg/70"
+                >
+                  <Wallet className="w-5 h-5 text-ubii-warn shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-body font-semibold text-ubii-ink">
+                      {t.pendingReconciliation} {t.pendingReconciliation === 1 ? 'pago por conciliar' : 'pagos por conciliar'}
+                    </span>
+                    <span className="block text-meta text-ubii-muted">Comprobantes recibidos que aún no has validado</span>
+                  </span>
+                  <ChevronRight className="w-5 h-5 text-ubii-warn shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Accesos rapidos */}
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => onNavigateTab('borrowers')}
+              className="ubii-card p-3.5 flex items-center gap-3 text-left transition-colors duration-150 ease-ubii hover:bg-ubii-inset/60 active:bg-ubii-inset"
+            >
+              <Users className="w-5 h-5 text-ubii-accent shrink-0" strokeWidth={1.75} aria-hidden="true" />
+              <span className="min-w-0">
+                <span className="block text-body font-semibold text-ubii-ink">Prestatarios</span>
+                <span className="block text-meta text-ubii-muted">{staff.borrowers.length} en cartera</span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigateTab('delinquency')}
+              className="ubii-card p-3.5 flex items-center gap-3 text-left transition-colors duration-150 ease-ubii hover:bg-ubii-inset/60 active:bg-ubii-inset"
+            >
+              <AlertTriangle className="w-5 h-5 text-ubii-warn shrink-0" strokeWidth={1.75} aria-hidden="true" />
+              <span className="min-w-0">
+                <span className="block text-body font-semibold text-ubii-ink">Morosidad</span>
+                <span className="block text-meta text-ubii-muted">{staff.delinquency.length} cuotas</span>
+              </span>
+            </button>
+          </div>
+
+          {/* Rol del prestamista */}
+          {staff.identity && (
+            <dl className="border-t border-ubii-border pt-3 flex flex-wrap gap-x-6 gap-y-1 text-meta text-ubii-muted">
+              <div className="flex gap-1.5">
+                <dt className="font-semibold text-ubii-ink">Rol</dt>
+                <dd>{STAFF_ROLE_LABELS[staff.identity.role] || staff.identity.role}</dd>
+              </div>
+              {staff.identity.branch && (
+                <div className="flex gap-1.5">
+                  <dt className="font-semibold text-ubii-ink">Sucursal</dt>
+                  <dd>{staff.identity.branch.name}</dd>
+                </div>
+              )}
+              {staff.identity.commissionRate > 0 && (
+                <div className="flex gap-1.5">
+                  <dt className="font-semibold text-ubii-ink">Comisión</dt>
+                  <dd className="ubii-num">
+                    {(staff.identity.commissionRate * 100).toLocaleString('es-VE', {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
+                    %
+                  </dd>
+                </div>
+              )}
+            </dl>
           )}
         </div>
-      )}
-
-      {/* Accesos rapidos */}
-      <div className="grid grid-cols-2 gap-3">
-        <button
-          onClick={() => onNavigateTab('borrowers')}
-          className="p-4 rounded-2xl bg-ubii-card border border-ubii-border flex items-center gap-3 hover:border-ubii-cyan/40 transition text-left"
-        >
-          <div className="w-10 h-10 rounded-xl bg-ubii-cyan/15 flex items-center justify-center flex-shrink-0">
-            <Users className="w-5 h-5 text-ubii-cyan" />
-          </div>
-          <div>
-            <span className="text-sm font-bold text-white block">Prestatarios</span>
-            <span className="text-[11px] text-slate-400">{staff.borrowers.length} en cartera</span>
-          </div>
-        </button>
-
-        <button
-          onClick={() => onNavigateTab('delinquency')}
-          className="p-4 rounded-2xl bg-ubii-card border border-ubii-border flex items-center gap-3 hover:border-ubii-cyan/40 transition text-left"
-        >
-          <div className="w-10 h-10 rounded-xl bg-ubii-purple/15 flex items-center justify-center flex-shrink-0">
-            <AlertTriangle className="w-5 h-5 text-ubii-purpleLight" />
-          </div>
-          <div>
-            <span className="text-sm font-bold text-white block">Morosidad</span>
-            <span className="text-[11px] text-slate-400">
-              {staff.delinquency.length} cuota(s)
-            </span>
-          </div>
-        </button>
       </div>
-
-      {/* Rol del prestamista */}
-      {staff.identity && (
-        <div className="p-4 rounded-2xl bg-ubii-cardElevated/50 border border-white/5 text-[11px] text-slate-400">
-          <span className="font-bold text-slate-300">Rol:</span>{' '}
-          {staff.identity.role.toUpperCase()}
-          {staff.identity.branch ? (
-            <>
-              {' · '}
-              <span className="font-bold text-slate-300">Sucursal:</span>{' '}
-              {staff.identity.branch.name}
-            </>
-          ) : null}
-          {staff.identity.commissionRate > 0 && (
-            <>
-              {' · '}
-              <span className="font-bold text-slate-300">Comision:</span>{' '}
-              {(staff.identity.commissionRate * 100).toFixed(2)}%
-            </>
-          )}
-        </div>
-      )}
-    </main>
+    </section>
   );
 }

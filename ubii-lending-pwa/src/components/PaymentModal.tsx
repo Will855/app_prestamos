@@ -1,20 +1,20 @@
 import React, { useState, useRef } from 'react';
-import { 
-  X, 
-  Copy, 
-  Check, 
-  ShieldCheck, 
-  Sparkles, 
-  AlertCircle, 
-  Coins, 
-  Smartphone, 
-  Clock, 
-  Upload, 
-  Building2, 
-  Phone, 
-  FileText, 
-  Trash2 
+import {
+  Copy,
+  Check,
+  ShieldCheck,
+  AlertCircle,
+  Coins,
+  Smartphone,
+  Clock,
+  Upload,
+  FileText,
+  Trash2,
+  Receipt,
+  Loader2,
 } from 'lucide-react';
+import { ModalShell } from './ui/ModalShell';
+import { formatUSD, formatVES } from '../utils/format';
 import { Installment } from '../types';
 
 export const VENEZUELAN_BANKS = [
@@ -170,60 +170,48 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
   if (!isOpen || !installment) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
-      <div className="w-full sm:max-w-md bg-ubii-card border border-ubii-border rounded-t-[32px] sm:rounded-3xl p-6 text-white shadow-2xl relative max-h-[92vh] overflow-y-auto no-scrollbar animate-slide-up">
-        <div className="w-12 h-1.5 rounded-full bg-slate-700 mx-auto mb-4 sm:hidden" />
-
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <h2 className="text-base font-bold text-white">Pagar Cuota #{installment.number}</h2>
-            <span className="text-xs text-slate-400">Vencimiento: {installment.dueDate}</span>
-          </div>
-          <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center text-slate-400 hover:text-white transition"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Amount to Pay Banner */}
-        <div className="p-4 rounded-2xl bg-gradient-to-r from-ubii-cardElevated to-slate-900 border border-white/5 text-center mb-4">
-          <span className="text-xs text-slate-400 block mb-1">Monto de la cuota a amortizar</span>
-          <div className="flex items-baseline justify-center gap-1">
-            <span className="text-xl font-bold text-ubii-emerald">$</span>
-            <span className="text-3xl font-extrabold text-white">{installment.amount.toFixed(2)}</span>
-            <span className="text-xs text-slate-400">USD</span>
-          </div>
-          <div className="text-xs text-slate-300 font-semibold mt-1">
-            ≈ Bs. {amountVES.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (Tasa BCV)
-          </div>
-          <span className="text-[11px] text-ubii-cyan font-medium mt-1 inline-flex items-center gap-1">
-            <Sparkles className="w-3 h-3" /> +25 Puntos de Score al registrar este pago puntual
-          </span>
-        </div>
-
-        {/* Informative Conciliation Banner */}
-        <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-amber-200/90 flex items-start gap-3 mb-4 shadow-sm">
-          <Clock className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
-          <p className="text-xs leading-relaxed">
-            Una vez reportado, tu pago será conciliado por nuestro equipo en la cuenta bancaria. Al confirmarse, se liquidará la cuota y sumarás <strong className="text-amber-300 font-bold">+25 puntos de Score</strong>.
+    <ModalShell
+      isOpen={isOpen}
+      onClose={onClose}
+      title={`Pagar cuota ${installment.number}`}
+      subtitle={`Vencimiento: ${installment.dueDate}`}
+      icon={<Receipt className="w-5 h-5" strokeWidth={1.75} />}
+    >
+      <div className="space-y-4">
+        {/* Monto */}
+        <div className="ubii-inset-box p-4">
+          <p className="text-meta text-ubii-muted">Monto de la cuota</p>
+          <p className="mt-1 text-figure ubii-num text-ubii-ink">
+            {formatUSD(installment.amount)} <span className="text-meta font-semibold text-ubii-muted">USD</span>
           </p>
+          <p className="mt-1 text-body ubii-num text-ubii-ink">
+            ≈ {formatVES(amountVES)} <span className="text-meta text-ubii-muted">(tasa BCV)</span>
+          </p>
+          <p className="mt-1 text-meta text-ubii-muted">Sumas 25 puntos al registrar este pago puntual.</p>
         </div>
 
-        {/* Payment Method Switcher */}
-        <div className="grid grid-cols-2 gap-2 mb-4 text-xs font-bold">
+        <p className="ubii-notice-warn">
+          <Clock className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden="true" />
+          <span>
+            Una vez reportado, nuestro equipo concilia el pago en la cuenta bancaria. Al confirmarse se liquida la
+            cuota y sumas 25 puntos.
+          </span>
+        </p>
+
+        {/* Metodo */}
+        <div role="group" aria-label="Método de pago" className="grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={() => setPaymentMethod('pago_movil')}
-            className={`py-2.5 px-3 rounded-2xl flex items-center justify-center gap-1.5 border transition ${
+            aria-pressed={paymentMethod === 'pago_movil'}
+            className={`ubii-btn border ${
               paymentMethod === 'pago_movil'
-                ? 'bg-ubii-emerald/20 border-ubii-emerald text-emerald-300 shadow-md'
-                : 'bg-ubii-cardElevated border-slate-700 text-slate-400'
+                ? 'bg-ubii-inset border-ubii-accent text-ubii-accent'
+                : 'bg-ubii-surface border-ubii-border text-ubii-ink hover:bg-ubii-inset/60'
             }`}
           >
-            <Smartphone className="w-4 h-4" />
-            <span>Pago Móvil (Bs.)</span>
+            <Smartphone className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+            <span>Pago Móvil</span>
           </button>
 
           <button
@@ -236,197 +224,208 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                 setPaymentMethod('binance_pay');
               }
             }}
-            className={`py-2.5 px-3 rounded-2xl flex items-center justify-center gap-1.5 border transition ${
+            aria-pressed={paymentMethod === 'binance_pay'}
+            className={`ubii-btn border ${
               paymentMethod === 'binance_pay'
-                ? 'bg-[#F3BA2F]/20 border-[#F3BA2F] text-[#F3BA2F] shadow-md'
-                : 'bg-ubii-cardElevated border-slate-700 text-slate-400 hover:text-white'
+                ? 'bg-ubii-warn-bg border-ubii-warn text-ubii-warn'
+                : 'bg-ubii-surface border-ubii-border text-ubii-ink hover:bg-ubii-inset/60'
             }`}
           >
-            <Coins className="w-4 h-4" />
-            <span>Binance Pay (USDT)</span>
+            <Coins className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+            <span>Binance Pay</span>
           </button>
         </div>
 
-        {/* Pago Móvil Details & Form */}
         {paymentMethod === 'pago_movil' ? (
-          <div>
-            <div className="p-4 rounded-2xl bg-slate-900/80 border border-white/5 mb-4 space-y-2.5 text-xs">
-              <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2 flex justify-between">
-                <span>Datos de Pago Móvil Ubii</span>
-                <span className="text-emerald-400 text-[10px]">Sin comisiones bancarias</span>
+          <div className="space-y-4">
+            {/* Datos de Pago Movil de Ubii */}
+            <div className="border-y border-ubii-border">
+              <div className="py-2.5 flex items-center justify-between gap-3">
+                <h3 className="text-h2 text-ubii-ink">Datos de Pago Móvil de Ubii</h3>
+                <span className="text-meta text-ubii-ok font-semibold">Sin comisión</span>
               </div>
-
-              <div className="flex items-center justify-between py-1 border-b border-white/5">
-                <span className="text-slate-400">Banco Receptor:</span>
-                <span className="font-semibold text-white">{paymentDetails.bank}</span>
-              </div>
-
-              <div className="flex items-center justify-between py-1 border-b border-white/5">
-                <span className="text-slate-400">Teléfono:</span>
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold text-white">{paymentDetails.phone}</span>
-                  <button
-                    type="button"
-                    onClick={() => handleCopy('phone', paymentDetails.phone)}
-                    className="text-ubii-cyan hover:text-white transition"
-                    title="Copiar teléfono"
-                  >
-                    {copiedField === 'phone' ? <Check className="w-3.5 h-3.5 text-ubii-emerald" /> : <Copy className="w-3.5 h-3.5" />}
-                  </button>
+              <dl className="divide-y divide-ubii-border border-t border-ubii-border text-meta">
+                <div className="py-2.5 flex items-center justify-between gap-4">
+                  <dt className="text-ubii-muted">Banco receptor</dt>
+                  <dd className="font-semibold text-ubii-ink text-right">{paymentDetails.bank}</dd>
                 </div>
-              </div>
-
-              <div className="flex items-center justify-between py-1 border-b border-white/5">
-                <span className="text-slate-400">RIF:</span>
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold text-white">{paymentDetails.rif}</span>
-                  <button
-                    type="button"
-                    onClick={() => handleCopy('rif', paymentDetails.rif)}
-                    className="text-ubii-cyan hover:text-white transition"
-                    title="Copiar RIF"
-                  >
-                    {copiedField === 'rif' ? <Check className="w-3.5 h-3.5 text-ubii-emerald" /> : <Copy className="w-3.5 h-3.5" />}
-                  </button>
+                <div className="py-2.5 flex items-center justify-between gap-4">
+                  <dt className="text-ubii-muted">Teléfono</dt>
+                  <dd className="flex items-center gap-1">
+                    <span className="ubii-code ubii-num font-semibold text-ubii-ink">{paymentDetails.phone}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopy('phone', paymentDetails.phone)}
+                      className="ubii-icon-btn"
+                      aria-label="Copiar teléfono"
+                    >
+                      {copiedField === 'phone' ? (
+                        <Check className="w-4 h-4 text-ubii-ok" strokeWidth={2} aria-hidden="true" />
+                      ) : (
+                        <Copy className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                      )}
+                    </button>
+                  </dd>
                 </div>
-              </div>
-
-              <div className="flex items-center justify-between py-1">
-                <span className="text-slate-400">Monto exacto en Bs.:</span>
-                <span className="font-extrabold text-white">
-                  Bs. {amountVES.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </span>
-              </div>
+                <div className="py-2.5 flex items-center justify-between gap-4">
+                  <dt className="text-ubii-muted">RIF</dt>
+                  <dd className="flex items-center gap-1">
+                    <span className="ubii-code font-semibold text-ubii-ink">{paymentDetails.rif}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopy('rif', paymentDetails.rif)}
+                      className="ubii-icon-btn"
+                      aria-label="Copiar RIF"
+                    >
+                      {copiedField === 'rif' ? (
+                        <Check className="w-4 h-4 text-ubii-ok" strokeWidth={2} aria-hidden="true" />
+                      ) : (
+                        <Copy className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                      )}
+                    </button>
+                  </dd>
+                </div>
+                <div className="py-2.5 flex items-center justify-between gap-4">
+                  <dt className="text-ubii-muted">Monto exacto en Bs.</dt>
+                  <dd className="ubii-num font-semibold text-ubii-ink">{formatVES(amountVES)}</dd>
+                </div>
+              </dl>
             </div>
 
-            {/* Form to submit confirmation reference */}
-            <form onSubmit={handleSubmit} className="space-y-3.5">
-              {/* Select Banco de Origen */}
+            <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label className="text-xs font-bold text-slate-300 flex items-center gap-1.5 mb-1.5">
-                  <Building2 className="w-3.5 h-3.5 text-ubii-cyan" />
-                  <span>Banco de Origen</span>
+                <label htmlFor="payment-bank-origin" className="ubii-label">
+                  Banco de origen
                 </label>
                 <select
+                  id="payment-bank-origin"
+                  name="bank-origin"
                   value={bankOrigin}
                   onChange={(e) => setBankOrigin(e.target.value)}
-                  className="w-full px-4 py-3 rounded-2xl bg-ubii-cardElevated border border-slate-700 text-white text-xs font-semibold focus:outline-none focus:border-ubii-cyan transition appearance-none cursor-pointer"
+                  className="ubii-input"
                 >
                   {VENEZUELAN_BANKS.map((b) => (
-                    <option key={b.code} value={b.name} className="bg-slate-900 text-white">
+                    <option key={b.code} value={b.name}>
                       {b.name} ({b.code})
                     </option>
                   ))}
                 </select>
               </div>
 
-              {/* Teléfono Emisor */}
               <div>
-                <label className="text-xs font-bold text-slate-300 flex items-center gap-1.5 mb-1.5">
-                  <Phone className="w-3.5 h-3.5 text-ubii-cyan" />
-                  <span>Teléfono Emisor (Ordenante del Pago)</span>
+                <label htmlFor="payment-payer-phone" className="ubii-label">
+                  Teléfono emisor (opcional)
                 </label>
                 <input
+                  id="payment-payer-phone"
+                  name="payer-phone"
                   type="tel"
-                  placeholder="Ej: 04141234567"
+                  inputMode="numeric"
+                  autoComplete="tel-national"
+                  placeholder="04141234567"
                   value={payerPhone}
                   onChange={(e) => setPayerPhone(e.target.value)}
-                  className="w-full px-4 py-3 rounded-2xl bg-ubii-cardElevated border border-slate-700 text-white placeholder-slate-500 text-sm font-semibold focus:outline-none focus:border-ubii-cyan transition"
+                  className="ubii-input ubii-num"
                 />
               </div>
 
-              {/* Número de Referencia Bancaria */}
               <div>
-                <label className="text-xs font-bold text-slate-300 block mb-1.5">
-                  Número de Referencia Bancaria (4 a 15 dígitos)
+                <label htmlFor="payment-reference" className="ubii-label">
+                  Número de referencia bancaria (4 a 15 dígitos)
                 </label>
                 <input
+                  id="payment-reference"
+                  name="reference"
                   type="text"
-                  placeholder="Ej: 849201"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="849201"
                   value={reference}
                   onChange={(e) => setReference(e.target.value)}
                   maxLength={15}
-                  className="w-full px-4 py-3 rounded-2xl bg-ubii-cardElevated border border-slate-700 text-white placeholder-slate-500 text-sm font-semibold focus:outline-none focus:border-ubii-cyan transition"
+                  className="ubii-input ubii-num"
                 />
               </div>
 
-              {/* Adjuntar comprobante de pago */}
               <div>
-                <label className="text-xs font-bold text-slate-300 flex items-center gap-1.5 mb-1.5">
-                  <FileText className="w-3.5 h-3.5 text-ubii-cyan" />
-                  <span>Comprobante o Captura de Pago (Opcional)</span>
+                <label htmlFor="receipt-file-input" className="ubii-label">
+                  Comprobante o captura del pago (opcional)
                 </label>
                 <input
                   type="file"
                   ref={fileInputRef}
                   accept="image/*,application/pdf"
                   onChange={handleFileChange}
-                  className="hidden"
+                  className="sr-only"
                   id="receipt-file-input"
                 />
 
                 {receiptFile ? (
-                  <div className="flex items-center justify-between p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-xs">
-                    <div className="flex items-center gap-2 truncate pr-2">
-                      <FileText className="w-4 h-4 text-emerald-400 shrink-0" />
-                      <span className="text-white font-medium truncate">{receiptFile.name}</span>
-                      <span className="text-slate-400 text-[10px] shrink-0">
+                  <div className="flex items-center justify-between gap-2 p-3 rounded-md border border-ubii-border">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileText className="w-4 h-4 text-ubii-accent shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                      <span className="text-meta text-ubii-ink truncate">{receiptFile.name}</span>
+                      <span className="text-meta ubii-num text-ubii-muted shrink-0">
                         ({(receiptFile.size / 1024).toFixed(0)} KB)
                       </span>
                     </div>
                     <button
                       type="button"
                       onClick={handleRemoveFile}
-                      className="p-1 rounded-lg text-rose-400 hover:bg-rose-500/20 transition"
-                      title="Eliminar archivo"
+                      className="ubii-icon-btn text-ubii-danger shrink-0"
+                      aria-label="Quitar el comprobante"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Trash2 className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
                     </button>
                   </div>
                 ) : (
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="w-full py-2.5 px-4 rounded-2xl bg-ubii-cardElevated border border-dashed border-slate-600 hover:border-ubii-cyan text-slate-400 hover:text-white transition flex items-center justify-center gap-2 text-xs font-semibold"
+                    className="ubii-btn-secondary w-full border-dashed"
                   >
-                    <Upload className="w-4 h-4" />
-                    <span>Seleccionar foto o captura del comprobante</span>
+                    <Upload className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                    <span>Seleccionar foto o captura</span>
                   </button>
                 )}
               </div>
 
               {error && (
-                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-[11px] text-rose-400 flex items-center gap-1.5">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
+                <p role="alert" className="ubii-notice-danger">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden="true" />
                   <span>{error}</span>
-                </div>
+                </p>
               )}
 
               <button
                 type="submit"
                 disabled={isProcessing || isAlreadyUnderReview || !hasDestination}
-                className="w-full py-4 rounded-2xl bg-gradient-to-r from-ubii-emerald to-teal-400 hover:opacity-95 active:scale-[0.98] transition font-bold text-sm text-black flex items-center justify-center gap-2 shadow-lg shadow-emerald-900/30 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="ubii-btn-primary w-full"
               >
                 {isProcessing ? (
-                  <div className="w-5 h-5 border-2 border-black border-t-transparent rounded-full animate-spin" />
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+                    <span>Reportando pago…</span>
+                  </>
                 ) : isAlreadyUnderReview ? (
                   <>
-                    <Clock className="w-4 h-4 text-black" />
-                    <span>Pago ya en Verificación</span>
+                    <Clock className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                    <span>Pago ya en verificación</span>
                   </>
                 ) : (
                   <>
-                    <ShieldCheck className="w-4 h-4 fill-black" />
-                    <span>Reportar Pago para Verificación Bancaria</span>
+                    <ShieldCheck className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                    <span>Reportar pago para verificación</span>
                   </>
                 )}
               </button>
             </form>
           </div>
         ) : (
-          <div className="space-y-4 text-center py-2">
-            <p className="text-xs text-slate-400">
-              Paga tu cuota directamente en USDT sin comisiones de red utilizando Binance Pay.
+          <div className="space-y-4">
+            <p className="text-body text-ubii-muted">
+              Paga tu cuota en USDT con Binance Pay. Se aplica el IGTF del 3% sobre el monto.
             </p>
             {onOpenBinancePay && (
               <button
@@ -435,20 +434,20 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
                   onClose();
                   onOpenBinancePay();
                 }}
-                className="w-full py-4 rounded-2xl bg-[#F3BA2F] hover:bg-[#e0ab26] text-black font-black text-sm flex items-center justify-center gap-2 shadow-lg transition"
+                className="ubii-btn-primary w-full"
               >
-                <Coins className="w-4 h-4" />
-                <span>Abrir Pasarela Binance Pay</span>
+                <Coins className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                <span>Abrir Binance Pay</span>
               </button>
             )}
           </div>
         )}
 
-        {/* Regulatory disclaimer */}
-        <div className="mt-4 pt-3 border-t border-white/5 text-center text-[10px] text-slate-500">
-          Operación autorizada según la normativa SUDEBAN. Cálculo de equivalencia bajo la tasa oficial publicada por el Banco Central de Venezuela.
-        </div>
+        <p className="text-meta text-ubii-muted border-t border-ubii-border pt-3">
+          Operación sujeta a la normativa SUDEBAN. La equivalencia se calcula con la tasa oficial publicada por el
+          Banco Central de Venezuela.
+        </p>
       </div>
-    </div>
+    </ModalShell>
   );
 };

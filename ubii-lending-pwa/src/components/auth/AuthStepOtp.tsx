@@ -1,5 +1,5 @@
 import React from 'react';
-import { Smartphone, RotateCcw, ShieldCheck, ArrowLeft, Loader2, CheckCircle2 } from 'lucide-react';
+import { RotateCcw, ShieldCheck, ArrowLeft, Loader2, Smartphone } from 'lucide-react';
 
 interface AuthStepOtpProps {
   phonePrefix: string;
@@ -29,98 +29,88 @@ export function AuthStepOtp({
   isLoading,
 }: AuthStepOtpProps) {
   return (
-    <form onSubmit={onSubmit} className="space-y-4 animate-fade-in">
+    <form onSubmit={onSubmit} className="space-y-4">
       <div>
-        <h2 className="text-xl font-bold text-white mb-1">Verificación de Identidad</h2>
-        <p className="text-xs text-gray-400">
-          Ingresa el código de 6 dígitos enviado a <b className="text-white">{phonePrefix}-{phoneNumber}</b>
+        <h2 className="text-h2 text-ubii-ink">Confirma tu teléfono</h2>
+        <p className="text-meta text-ubii-muted mt-0.5">
+          Ingresa el código de 6 dígitos enviado al{' '}
+          <span className="ubii-num font-semibold text-ubii-ink">
+            {phonePrefix}-{phoneNumber}
+          </span>
+          .
         </p>
       </div>
 
-      {/* Simulated SMS/WhatsApp push notification banner */}
+      {/* Cuando el backend devuelve el codigo (entorno sin pasarela SMS), se muestra como dato de apoyo. */}
       {otpSentCode && (
-        <div className="p-3 bg-gradient-to-r from-emerald-500/20 to-teal-500/10 border border-emerald-500/30 rounded-2xl flex items-center justify-between text-xs animate-slide-up">
-          <div className="flex items-center gap-2 text-emerald-300">
-            <Smartphone className="w-4 h-4 shrink-0" />
-            <div>
-              <span className="font-bold block">📲 SMS / WhatsApp Entrante:</span>
-              <span className="font-mono text-sm tracking-widest font-black text-white">{otpSentCode}</span>
+        <div className="ubii-notice-info items-center justify-between">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Smartphone className="w-5 h-5 text-ubii-accent shrink-0" strokeWidth={1.75} aria-hidden="true" />
+            <div className="min-w-0">
+              <span className="block text-meta text-ubii-muted">Código devuelto por el servidor</span>
+              <span className="ubii-code ubii-num text-h2 font-bold tracking-widest">{otpSentCode}</span>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => onChangeOtpCode(otpSentCode)}
-            className="px-2.5 py-1 bg-emerald-500 text-black font-bold text-[11px] rounded-lg hover:bg-emerald-400 transition active:scale-95"
-          >
-            Copiar
+          <button type="button" onClick={() => onChangeOtpCode(otpSentCode)} className="ubii-btn-secondary shrink-0">
+            Usar código
           </button>
         </div>
       )}
 
-      {/* OTP Input */}
       <div>
-        <label className="block text-xs font-semibold text-gray-300 mb-2 text-center">
+        <label htmlFor="otp-code" className="ubii-label">
           Código de 6 dígitos
         </label>
-        <div className="relative max-w-xs mx-auto">
-          <input
-            type="text"
-            inputMode="numeric"
-            maxLength={6}
-            value={otpCode}
-            onChange={(e) => onChangeOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-            placeholder="000000"
-            autoFocus
-            required
-            className="w-full bg-[#1A2234] border border-white/20 rounded-2xl py-3.5 text-center text-2xl font-mono tracking-[0.5em] text-white focus:outline-none focus:border-[#00F0FF] focus:ring-2 focus:ring-[#00F0FF]/30 font-extrabold"
-          />
-        </div>
+        <input
+          id="otp-code"
+          name="otp"
+          type="text"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          spellCheck={false}
+          maxLength={6}
+          value={otpCode}
+          onChange={(e) => onChangeOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+          placeholder="000000"
+          autoFocus
+          required
+          className="ubii-input h-14 text-center font-mono text-[1.5rem] font-bold tracking-[0.4em] ubii-num"
+        />
       </div>
 
-      {/* Timer & Resend */}
-      <div className="flex items-center justify-between text-xs text-gray-400 pt-1">
-        <span>Expira en: <b className="text-amber-400 font-mono">{formatCountdown(otpCountdown)}</b></span>
+      <div className="flex items-center justify-between gap-3 text-meta">
+        <span className="text-ubii-muted">
+          Expira en <span className="ubii-num font-semibold text-ubii-ink">{formatCountdown(otpCountdown)}</span>
+        </span>
         <button
           type="button"
           onClick={onResendOtp}
           disabled={isLoading || otpCountdown > 120}
-          className="text-[#00F0FF] hover:underline font-semibold disabled:opacity-40 flex items-center gap-1"
+          className="ubii-btn-ghost -mr-3"
         >
-          <RotateCcw className="w-3.5 h-3.5" />
+          <RotateCcw className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
           <span>Reenviar código</span>
         </button>
       </div>
 
-      <div className="p-3 bg-purple-500/10 border border-purple-500/20 rounded-xl text-[11px] text-purple-300 flex items-center gap-2">
-        <ShieldCheck className="w-4 h-4 shrink-0 text-[#00F0FF]" />
-        <span>Protección anti-suplantación: Este código confirma que eres el titular de la línea.</span>
-      </div>
+      <p className="ubii-notice-info">
+        <ShieldCheck className="w-4 h-4 text-ubii-accent shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden="true" />
+        <span>Este código confirma que eres el titular de la línea telefónica.</span>
+      </p>
 
-      <div className="flex gap-3 pt-2">
-        <button
-          type="button"
-          onClick={onBack}
-          disabled={isLoading}
-          className="flex-1 py-3.5 bg-gray-800 text-gray-300 font-bold rounded-2xl flex items-center justify-center gap-1 active:scale-95 transition-all"
-        >
-          <ArrowLeft className="w-4 h-4" />
+      <div className="flex gap-2">
+        <button type="button" onClick={onBack} disabled={isLoading} className="ubii-btn-secondary flex-1">
+          <ArrowLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
           <span>Atrás</span>
         </button>
-        <button
-          type="submit"
-          disabled={isLoading || otpCode.length !== 6}
-          className="flex-2 py-3.5 bg-gradient-to-r from-[#7B2CBF] to-[#00F0FF] text-white font-bold rounded-2xl shadow-lg shadow-[#7B2CBF]/30 flex items-center justify-center gap-2 active:scale-95 transition-all disabled:opacity-50"
-        >
+        <button type="submit" disabled={isLoading || otpCode.length !== 6} className="ubii-btn-primary flex-[2]">
           {isLoading ? (
             <>
-              <Loader2 className="w-5 h-5 animate-spin" />
-              <span>Verificando...</span>
+              <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+              <span>Verificando…</span>
             </>
           ) : (
-            <>
-              <span>Validar Código</span>
-              <CheckCircle2 className="w-4 h-4" />
-            </>
+            <span>Validar código</span>
           )}
         </button>
       </div>

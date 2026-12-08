@@ -1,6 +1,7 @@
 import React from 'react';
-import { Flame, Trophy, ChevronRight, TrendingUp } from 'lucide-react';
+import { Flame, ChevronRight, TrendingUp } from 'lucide-react';
 import { UserCreditProfile } from '../types';
+import { formatUSD } from '../utils/format';
 
 interface GamificationBarProps {
   user: UserCreditProfile;
@@ -15,57 +16,49 @@ export const GamificationBar: React.FC<GamificationBarProps> = ({ user, onOpenRo
     : Math.max(0, Math.min(100, Math.round(((totalSteps - user.paymentsToNextTier) / totalSteps) * 100)));
 
   return (
-    <div className="px-5 mt-4">
-      <div
-        onClick={onOpenRoadmap}
-        className="w-full rounded-2xl p-4 bg-ubii-card border border-ubii-border hover:border-ubii-purple/40 cursor-pointer transition-all active:scale-[0.99] shadow-sm"
-      >
-        <div className="flex items-center justify-between mb-2.5">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-ubii-purple/20 flex items-center justify-center text-ubii-purpleLight">
-              <Trophy className="w-4 h-4" />
-            </div>
-            <div>
-              <span className="text-xs font-bold text-white block">
-                Nivel {user.tierName}
-              </span>
-              {isMaxTier ? (
-                <span className="text-[11px] text-amber-400 font-semibold">
-                  🏆 ¡Nivel Platino VIP alcanzado! Beneficios máximos
-                </span>
-              ) : (
-                <span className="text-[11px] text-slate-400">
-                  Paga {user.paymentsToNextTier} {user.paymentsToNextTier === 1 ? 'cuota' : 'cuotas'} a tiempo para desbloquear <b className="text-ubii-cyan">${user.nextTierLimit}</b>
-                </span>
-              )}
-            </div>
-          </div>
-          <div className="flex items-center text-slate-400 hover:text-white transition">
-            <ChevronRight className="w-4 h-4" />
-          </div>
+    <button
+      type="button"
+      onClick={onOpenRoadmap}
+      className="ubii-card w-full p-4 text-left transition-colors duration-150 ease-ubii hover:bg-ubii-inset/60 active:bg-ubii-inset"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-body font-semibold text-ubii-ink">{user.tierName}</p>
+          <p className="text-meta text-ubii-muted mt-0.5">
+            {isMaxTier ? (
+              'Nivel máximo alcanzado.'
+            ) : (
+              <>
+                Paga {user.paymentsToNextTier} {user.paymentsToNextTier === 1 ? 'cuota' : 'cuotas'} a tiempo para
+                desbloquear <span className="ubii-num font-semibold text-ubii-ink">{formatUSD(user.nextTierLimit)}</span>.
+              </>
+            )}
+          </p>
         </div>
-
-        {/* Progress Bar */}
-        <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden mb-3">
-          <div
-            className="h-full rounded-full bg-gradient-to-r from-ubii-purple to-ubii-cyan transition-all duration-700 ease-out"
-            style={{ width: `${progressPercent}%` }}
-          />
-        </div>
-
-        {/* Gamified Badges Row */}
-        <div className="flex items-center justify-between text-[11px] pt-1 border-t border-white/5">
-          <div className="flex items-center gap-1.5 text-amber-400 font-semibold">
-            <Flame className="w-3.5 h-3.5 fill-amber-400 animate-bounce" />
-            <span>Racha de {user.streak} pagos puntuales</span>
-          </div>
-
-          <div className="flex items-center gap-1 text-slate-300 font-medium">
-            <TrendingUp className="w-3.5 h-3.5 text-ubii-emerald" />
-            <span>Score: <b className="text-white">{user.score} pts</b></span>
-          </div>
-        </div>
+        <ChevronRight className="w-5 h-5 text-ubii-muted shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden="true" />
       </div>
-    </div>
+
+      <div
+        role="progressbar"
+        aria-label="Progreso hacia el siguiente nivel"
+        aria-valuenow={progressPercent}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        className="mt-3 h-1.5 rounded-full bg-ubii-inset overflow-hidden"
+      >
+        <div className="h-full bg-ubii-accent" style={{ width: `${progressPercent}%` }} />
+      </div>
+
+      <div className="mt-3 flex items-center justify-between gap-3 text-meta text-ubii-muted">
+        <span className="inline-flex items-center gap-1.5">
+          <Flame className="w-4 h-4 text-ubii-brass shrink-0" strokeWidth={1.75} aria-hidden="true" />
+          Racha: <span className="ubii-num font-semibold text-ubii-ink">{user.streak}</span> pagos puntuales
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <TrendingUp className="w-4 h-4 text-ubii-ok shrink-0" strokeWidth={1.75} aria-hidden="true" />
+          Score: <span className="ubii-num font-semibold text-ubii-ink">{user.score}</span> pts
+        </span>
+      </div>
+    </button>
   );
 };

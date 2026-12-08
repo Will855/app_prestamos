@@ -24,110 +24,93 @@ export function AuthStepBiometrics({
   };
 
   return (
-    <form onSubmit={handleProceed} className="space-y-4 animate-fade-in">
+    <form onSubmit={handleProceed} className="space-y-4">
       <div>
-        <h2 className="text-xl font-bold text-white mb-1">Verificación KYC y Biometría</h2>
-        <p className="text-xs text-gray-400">
-          Captura tu documento y selfie en vivo para verificación de identidad (estilo Binance).
+        <h2 className="text-h2 text-ubii-ink">Verificación de identidad</h2>
+        <p className="text-meta text-ubii-muted mt-0.5">
+          Captura tu cédula y una selfie en vivo. Un analista de la mesa de control las revisará.
         </p>
       </div>
 
-      <div className="space-y-3 pt-1">
-        <div className="text-xs font-bold text-[#00F0FF] uppercase tracking-wider flex items-center gap-1.5">
-          <Camera className="w-3.5 h-3.5" />
-          <span>Capturas con Cámara en Vivo</span>
-        </div>
-
-        {/* 1. Cédula ID Capture Card */}
-        <div className="p-3.5 rounded-2xl bg-[#1A2234] border border-white/10 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div
-              className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
-                cedulaPhoto
-                  ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                  : 'bg-slate-800 text-gray-400'
+      <div className="space-y-2">
+        {/* 1. Cedula */}
+        <div className="p-3 rounded-md border border-ubii-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <span
+              className={`w-10 h-10 rounded-sm flex items-center justify-center shrink-0 ${
+                cedulaPhoto ? 'bg-ubii-ok-bg text-ubii-ok' : 'bg-ubii-inset text-ubii-muted'
               }`}
             >
-              {cedulaPhoto ? <Check className="w-5 h-5" /> : <CreditCard className="w-5 h-5" />}
-            </div>
-            <div>
-              <span className="font-bold text-xs text-white block">Foto de tu Cédula</span>
-              <span className="text-[11px] text-gray-400">
-                {cedulaPhoto ? '✅ Cédula capturada' : 'Anverso con cámara trasera'}
-              </span>
+              {cedulaPhoto ? (
+                <Check className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
+              ) : (
+                <CreditCard className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
+              )}
+            </span>
+            <div className="min-w-0">
+              <p className="text-body font-semibold text-ubii-ink">Foto de tu cédula</p>
+              <p className="text-meta text-ubii-muted">
+                {cedulaPhoto ? 'Cédula capturada' : 'Anverso con la cámara trasera'}
+              </p>
             </div>
           </div>
 
           <button
             type="button"
             onClick={onOpenCedulaCamera}
-            className={`px-3 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 transition active:scale-95 ${
-              cedulaPhoto
-                ? 'bg-slate-800 text-gray-300 hover:text-white'
-                : 'bg-gradient-to-r from-[#7B2CBF] to-[#00F0FF] text-black shadow-md shadow-[#7B2CBF]/30'
-            }`}
+            className={cedulaPhoto ? 'ubii-btn-secondary sm:shrink-0' : 'ubii-btn-primary sm:shrink-0'}
           >
-            <Camera className="w-3.5 h-3.5" />
-            <span>{cedulaPhoto ? 'Cambiar' : 'Abrir Cámara'}</span>
+            <Camera className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+            <span>{cedulaPhoto ? 'Cambiar' : 'Abrir cámara'}</span>
           </button>
         </div>
 
-        {/* 2. Live Selfie Capture Card */}
-        <div className="p-3.5 rounded-2xl bg-[#1A2234] border border-white/10 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div
-              className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
-                selfiePhoto
-                  ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                  : 'bg-slate-800 text-gray-400'
+        {/* 2. Selfie */}
+        <div className="p-3 rounded-md border border-ubii-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <span
+              className={`w-10 h-10 rounded-sm flex items-center justify-center shrink-0 ${
+                selfiePhoto ? 'bg-ubii-ok-bg text-ubii-ok' : 'bg-ubii-inset text-ubii-muted'
               }`}
             >
-              {selfiePhoto ? <Check className="w-5 h-5" /> : <UserCheck className="w-5 h-5" />}
-            </div>
-            <div>
-              <span className="font-bold text-xs text-white block">Selfie Facial en Vivo</span>
-              <span className="text-[11px] text-gray-400">
-                {selfiePhoto ? '✅ Rostro capturado' : 'Cámara frontal con buena luz'}
-              </span>
+              {selfiePhoto ? (
+                <Check className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
+              ) : (
+                <UserCheck className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
+              )}
+            </span>
+            <div className="min-w-0">
+              <p className="text-body font-semibold text-ubii-ink">Selfie en vivo</p>
+              <p className="text-meta text-ubii-muted">
+                {selfiePhoto ? 'Rostro capturado' : 'Cámara frontal con buena luz'}
+              </p>
             </div>
           </div>
 
           <button
             type="button"
             onClick={onOpenSelfieCamera}
-            className={`px-3 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 transition active:scale-95 ${
-              selfiePhoto
-                ? 'bg-slate-800 text-gray-300 hover:text-white'
-                : 'bg-gradient-to-r from-[#7B2CBF] to-[#00F0FF] text-black shadow-md shadow-[#7B2CBF]/30'
-            }`}
+            className={selfiePhoto ? 'ubii-btn-secondary sm:shrink-0' : 'ubii-btn-primary sm:shrink-0'}
           >
-            <Camera className="w-3.5 h-3.5" />
-            <span>{selfiePhoto ? 'Cambiar' : 'Abrir Cámara'}</span>
+            <Camera className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+            <span>{selfiePhoto ? 'Cambiar' : 'Abrir cámara'}</span>
           </button>
         </div>
       </div>
 
-      <div className="p-3 bg-gradient-to-r from-amber-500/10 to-yellow-500/10 border border-amber-500/20 rounded-xl text-[11px] text-amber-300 flex items-center gap-2">
-        <ShieldCheck className="w-4 h-4 shrink-0 text-amber-400" />
-        <span>Revisión manual: Tus fotos serán evaluadas por la mesa de control de crédito.</span>
-      </div>
+      <p className="ubii-notice-warn">
+        <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden="true" />
+        <span>Revisión manual: tus fotos serán evaluadas por la mesa de control de crédito.</span>
+      </p>
 
-      <div className="flex gap-3 pt-2">
-        <button
-          type="button"
-          onClick={onBack}
-          className="flex-1 py-3.5 bg-gray-800 text-gray-300 font-bold rounded-2xl flex items-center justify-center gap-1 active:scale-95 transition-all"
-        >
-          <ArrowLeft className="w-4 h-4" />
+      <div className="flex gap-2">
+        <button type="button" onClick={onBack} className="ubii-btn-secondary flex-1">
+          <ArrowLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
           <span>Atrás</span>
         </button>
-        <button
-          type="submit"
-          disabled={!cedulaPhoto || !selfiePhoto}
-          className="flex-2 py-3.5 bg-gradient-to-r from-[#7B2CBF] to-[#9D4EDD] text-white font-bold rounded-2xl shadow-lg shadow-[#7B2CBF]/30 flex items-center justify-center gap-2 active:scale-95 transition-all disabled:opacity-50"
-        >
+        <button type="submit" disabled={!cedulaPhoto || !selfiePhoto} className="ubii-btn-primary flex-[2]">
           <span>Siguiente</span>
-          <ArrowRight className="w-4 h-4" />
+          <ArrowRight className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
         </button>
       </div>
     </form>

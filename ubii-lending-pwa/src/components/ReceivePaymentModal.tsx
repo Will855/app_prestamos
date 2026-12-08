@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { X, QrCode, Copy, Check, Share2, ShieldCheck } from 'lucide-react';
+import { QrCode, Copy, Check, Share2, ShieldCheck } from 'lucide-react';
+import { ModalShell } from './ui/ModalShell';
+import { formatUSD, formatVES } from '../utils/format';
 import QRCode from 'qrcode';
 import { apiService } from '../services/apiService';
 import { BankAccount, UserCreditProfile } from '../types';
@@ -73,8 +75,8 @@ export const ReceivePaymentModal: React.FC<ReceivePaymentModalProps> = ({
         }
 
         const url = await QRCode.toDataURL(payload, {
-          width: 280,
-          margin: 1.5,
+          width: 240,
+          margin: 2,
           color: {
             dark: '#000000',
             light: '#FFFFFF',
@@ -110,8 +112,8 @@ export const ReceivePaymentModal: React.FC<ReceivePaymentModalProps> = ({
 
   const handleShare = async () => {
     const shareText = defaultBank
-      ? `Datos de Pago Móvil Ubii:\nBanco: ${bankLabel}\nTeléfono: ${phoneCopy}\nC.I.: ${user.ci}\nMonto: $${amountUSD.toFixed(2)} USD (Bs. ${amountVES.toFixed(2)})`
-      : `Cobro P2P Ubii a ${user.name}\nTeléfono: ${user.phone}\nC.I.: ${user.ci}\nMonto: $${amountUSD.toFixed(2)} USD`;
+      ? `Datos de Pago Móvil Ubii:\nBanco: ${bankLabel}\nTeléfono: ${phoneCopy}\nC.I.: ${user.ci}\nMonto: ${formatUSD(amountUSD)} USD (${formatVES(amountVES)})`
+      : `Cobro P2P Ubii a ${user.name}\nTeléfono: ${user.phone}\nC.I.: ${user.ci}\nMonto: ${formatUSD(amountUSD)} USD`;
     if (navigator.share) {
       try {
         await navigator.share({
@@ -129,70 +131,58 @@ export const ReceivePaymentModal: React.FC<ReceivePaymentModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
-      <div className="w-full sm:max-w-md bg-ubii-card border border-ubii-border rounded-t-[32px] sm:rounded-3xl p-6 text-white shadow-2xl relative max-h-[92vh] overflow-y-auto no-scrollbar animate-slide-up">
-        <div className="w-12 h-1.5 rounded-full bg-slate-700 mx-auto mb-4 sm:hidden" />
-
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-ubii-cyan to-teal-400 p-0.5">
-              <div className="w-full h-full bg-ubii-card rounded-xl flex items-center justify-center">
-                <QrCode className="w-4 h-4 text-ubii-cyan" />
-              </div>
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-white">Recibir Pagos / Cobrar</h2>
-              <span className="text-[11px] text-slate-400">Código QR y Datos de Pago Móvil</span>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center text-slate-400 hover:text-white transition"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Tab switch */}
-        <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-ubii-cardElevated border border-white/5 mb-4 text-xs font-bold">
+    <ModalShell
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Recibir pagos"
+      subtitle="Código QR y datos de Pago Móvil"
+      icon={<QrCode className="w-5 h-5" strokeWidth={1.75} />}
+    >
+      <div className="space-y-4">
+        {/* Pestanas */}
+        <div role="tablist" aria-label="Tipo de cobro" className="flex border-b border-ubii-border">
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'dynamic'}
             onClick={() => setActiveTab('dynamic')}
-            className={`py-2 rounded-xl transition ${
+            className={`flex-1 min-h-[44px] px-3 -mb-px border-b-2 text-body transition-colors duration-150 ease-ubii ${
               activeTab === 'dynamic'
-                ? 'bg-gradient-to-r from-ubii-purple to-ubii-cyan text-black shadow-md'
-                : 'text-slate-400 hover:text-white'
+                ? 'border-ubii-accent text-ubii-accent font-semibold'
+                : 'border-transparent text-ubii-muted hover:text-ubii-ink'
             }`}
           >
-            QR con Monto (Dinámico)
+            QR con monto
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'static'}
             onClick={() => setActiveTab('static')}
-            className={`py-2 rounded-xl transition ${
+            className={`flex-1 min-h-[44px] px-3 -mb-px border-b-2 text-body transition-colors duration-150 ease-ubii ${
               activeTab === 'static'
-                ? 'bg-gradient-to-r from-ubii-purple to-ubii-cyan text-black shadow-md'
-                : 'text-slate-400 hover:text-white'
+                ? 'border-ubii-accent text-ubii-accent font-semibold'
+                : 'border-transparent text-ubii-muted hover:text-ubii-ink'
             }`}
           >
-            Datos de Cuenta (Estático)
+            Datos de cuenta
           </button>
         </div>
 
-        {/* Dynamic Amount Input */}
         {activeTab === 'dynamic' && (
-          <div className="mb-4">
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="text-xs font-bold text-slate-300">
-                Monto a Cobrar (USD)
+          <div>
+            <div className="flex items-center justify-between gap-3 mb-1.5">
+              <label htmlFor="receive-amount" className="text-meta font-semibold text-ubii-ink">
+                Monto a cobrar (USD)
               </label>
-              <div className="flex gap-1.5">
+              <div className="flex gap-1">
                 {['5', '10', '25', '50'].map((val) => (
                   <button
                     key={val}
                     type="button"
                     onClick={() => setCustomAmountUSD(`${val}.00`)}
-                    className="px-2 py-0.5 rounded-lg bg-slate-800 text-[10px] font-bold text-ubii-cyan hover:bg-slate-700"
+                    className="min-w-[40px] min-h-[36px] px-2 rounded-sm bg-ubii-inset text-meta font-semibold ubii-num text-ubii-ink hover:bg-ubii-border transition-colors duration-150 ease-ubii"
+                    aria-label={`Cobrar ${val} dólares`}
                   >
                     ${val}
                   </button>
@@ -201,117 +191,124 @@ export const ReceivePaymentModal: React.FC<ReceivePaymentModalProps> = ({
             </div>
 
             <div className="relative">
-              <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-bold">$</span>
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-body font-semibold text-ubii-muted">
+                $
+              </span>
               <input
+                id="receive-amount"
+                name="amount"
                 type="number"
+                inputMode="decimal"
+                autoComplete="off"
                 step="0.01"
                 min="0.5"
                 value={customAmountUSD}
                 onChange={(e) => setCustomAmountUSD(e.target.value)}
-                className="w-full pl-8 pr-16 py-2.5 rounded-2xl bg-ubii-cardElevated border border-slate-700 text-white text-sm font-bold focus:outline-none focus:border-ubii-cyan transition"
+                className="ubii-input pl-7 pr-14 ubii-num"
               />
-              <span className="absolute right-4 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">USD</span>
+              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-meta font-semibold text-ubii-muted">
+                USD
+              </span>
             </div>
 
-            <div className="mt-1.5 text-right text-[11px] text-slate-400">
-              ≈ Bs. {amountVES.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (Tasa BCV)
-            </div>
+            <p className="mt-1.5 text-right text-meta ubii-num text-ubii-muted">
+              ≈ {formatVES(amountVES)} (tasa BCV)
+            </p>
           </div>
         )}
 
-        {/* QR Code Canvas Card */}
-        <div className="p-4 rounded-3xl bg-white text-black text-center shadow-xl mx-auto max-w-[260px] mb-5">
+        {/* QR: tamano fijo y fondo blanco con margen para lectura fiable por camara */}
+        <div className="mx-auto w-fit p-4 rounded-md bg-white border border-ubii-border text-center">
           {qrError ? (
-            <div className="p-4 rounded-xl bg-rose-50 text-rose-700 text-xs font-semibold">
-              {qrError}
-            </div>
+            <p className="p-4 max-w-[240px] text-meta text-ubii-danger font-semibold">{qrError}</p>
           ) : qrDataUrl ? (
-            <img src={qrDataUrl} alt="Ubii Pay QR" className="w-full h-auto rounded-xl mx-auto" />
+            <img src={qrDataUrl} alt="Código QR de cobro en Ubii" width={240} height={240} className="w-[240px] h-[240px]" />
           ) : (
-            <div className="w-56 h-56 bg-slate-200 animate-pulse rounded-xl mx-auto" />
+            <div className="w-[240px] h-[240px] ubii-skeleton" aria-live="polite">
+              <span className="sr-only">Generando código QR…</span>
+            </div>
           )}
 
-          <div className="mt-2 text-center">
-            <span className="text-[10px] uppercase font-black tracking-widest text-slate-500 block">
-              Escanea con Ubii App o Cámara
-            </span>
-            {activeTab === 'dynamic' && (
-              <span className="text-base font-black text-black block mt-0.5">
-                ${amountUSD.toFixed(2)} USD
-              </span>
-            )}
-          </div>
+          <p className="mt-3 text-meta text-ubii-muted">Escanea con la app de Ubii o la cámara</p>
+          {activeTab === 'dynamic' && (
+            <p className="mt-0.5 text-h2 ubii-num text-ubii-ink">{formatUSD(amountUSD)} USD</p>
+          )}
         </div>
 
-        {/* Pago Móvil Details Card */}
-        <div className="p-4 rounded-2xl bg-ubii-cardElevated border border-white/5 space-y-2.5 text-xs mb-4">
-          <div className="flex items-center justify-between pb-1 border-b border-white/5">
-            <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-              Datos para Pago Móvil
-            </span>
-            <span className="text-[10px] text-ubii-cyan font-semibold flex items-center gap-1">
-              <ShieldCheck className="w-3.5 h-3.5" /> Titularidad Verificada
+        {/* Datos para Pago Movil */}
+        <div className="border-y border-ubii-border">
+          <div className="py-2.5 flex items-center justify-between gap-3">
+            <h3 className="text-h2 text-ubii-ink">Datos para Pago Móvil</h3>
+            <span className="inline-flex items-center gap-1 text-meta text-ubii-ok font-semibold">
+              <ShieldCheck className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+              Titular verificado
             </span>
           </div>
-
-          <div className="flex items-center justify-between py-1 border-b border-white/5">
-            <span className="text-slate-400">Banco / Canal:</span>
-            <div className="flex items-center gap-2">
-              <span className="font-semibold text-white">{bankLabel}</span>
-              {bankCodeCopy && (
+          <dl className="divide-y divide-ubii-border border-t border-ubii-border text-meta">
+            <div className="py-2.5 flex items-center justify-between gap-4">
+              <dt className="text-ubii-muted">Banco o canal</dt>
+              <dd className="flex items-center gap-1 min-w-0">
+                <span className="font-semibold text-ubii-ink text-right">{bankLabel}</span>
+                {bankCodeCopy && (
+                  <button
+                    type="button"
+                    onClick={() => copyToClipboard('bank', bankCodeCopy)}
+                    className="ubii-icon-btn shrink-0"
+                    aria-label="Copiar código de banco"
+                  >
+                    {copiedKey === 'bank' ? (
+                      <Check className="w-4 h-4 text-ubii-ok" strokeWidth={2} aria-hidden="true" />
+                    ) : (
+                      <Copy className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                    )}
+                  </button>
+                )}
+              </dd>
+            </div>
+            <div className="py-2.5 flex items-center justify-between gap-4">
+              <dt className="text-ubii-muted">Teléfono</dt>
+              <dd className="flex items-center gap-1">
+                <span className="ubii-code ubii-num font-semibold text-ubii-ink">{phoneCopy}</span>
                 <button
                   type="button"
-                  onClick={() => copyToClipboard('bank', bankCodeCopy)}
-                  className="text-ubii-cyan hover:text-white"
-                  title="Copiar código de banco"
+                  onClick={() => copyToClipboard('phone', phoneCopy)}
+                  className="ubii-icon-btn"
+                  aria-label="Copiar teléfono"
                 >
-                  {copiedKey === 'bank' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedKey === 'phone' ? (
+                    <Check className="w-4 h-4 text-ubii-ok" strokeWidth={2} aria-hidden="true" />
+                  ) : (
+                    <Copy className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                  )}
                 </button>
-              )}
+              </dd>
             </div>
-          </div>
-
-          <div className="flex items-center justify-between py-1 border-b border-white/5">
-            <span className="text-slate-400">Teléfono:</span>
-            <div className="flex items-center gap-2">
-              <span className="font-semibold text-white">{phoneCopy}</span>
-              <button
-                type="button"
-                onClick={() => copyToClipboard('phone', phoneCopy)}
-                className="text-ubii-cyan hover:text-white"
-                title="Copiar teléfono"
-              >
-                {copiedKey === 'phone' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-              </button>
+            <div className="py-2.5 flex items-center justify-between gap-4">
+              <dt className="text-ubii-muted">C.I. o RIF</dt>
+              <dd className="flex items-center gap-1">
+                <span className="ubii-code font-semibold text-ubii-ink">{user.ci}</span>
+                <button
+                  type="button"
+                  onClick={() => copyToClipboard('ci', user.ci.replace(/\D/g, ''))}
+                  className="ubii-icon-btn"
+                  aria-label="Copiar cédula"
+                >
+                  {copiedKey === 'ci' ? (
+                    <Check className="w-4 h-4 text-ubii-ok" strokeWidth={2} aria-hidden="true" />
+                  ) : (
+                    <Copy className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                  )}
+                </button>
+              </dd>
             </div>
-          </div>
-
-          <div className="flex items-center justify-between py-1">
-            <span className="text-slate-400">C.I. / RIF:</span>
-            <div className="flex items-center gap-2">
-              <span className="font-semibold text-white">{user.ci}</span>
-              <button
-                type="button"
-                onClick={() => copyToClipboard('ci', user.ci.replace(/\D/g, ''))}
-                className="text-ubii-cyan hover:text-white"
-                title="Copiar cédula"
-              >
-                {copiedKey === 'ci' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-              </button>
-            </div>
-          </div>
+          </dl>
         </div>
 
-        {/* Share Button */}
-        <button
-          type="button"
-          onClick={handleShare}
-          className="w-full py-3.5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs flex items-center justify-center gap-2 border border-white/10 transition"
-        >
-          <Share2 className="w-4 h-4 text-ubii-cyan" />
-          <span>Compartir Datos de Cobro</span>
+        <button type="button" onClick={handleShare} className="ubii-btn-secondary w-full">
+          <Share2 className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+          <span>Compartir datos de cobro</span>
         </button>
       </div>
-    </div>
+    </ModalShell>
   );
 };

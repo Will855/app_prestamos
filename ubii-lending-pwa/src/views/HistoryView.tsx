@@ -1,71 +1,64 @@
 import React from 'react';
 import { Transaction } from '../types';
 import { ArrowDownLeft, ArrowUpRight, Trophy, Send } from 'lucide-react';
+import { formatUSD } from '../utils/format';
 
 interface HistoryViewProps {
   transactions: Transaction[];
 }
 
+const txIcon = (tx: Transaction) => {
+  if (tx.type === 'disbursement' || tx.type === 'transfer_received') {
+    return <ArrowDownLeft className="w-5 h-5 text-ubii-ok" strokeWidth={1.75} aria-hidden="true" />;
+  }
+  if (tx.type === 'level_up') {
+    return <Trophy className="w-5 h-5 text-ubii-brass" strokeWidth={1.75} aria-hidden="true" />;
+  }
+  if (tx.type === 'transfer_sent') {
+    return <Send className="w-5 h-5 text-ubii-accent" strokeWidth={1.75} aria-hidden="true" />;
+  }
+  return <ArrowUpRight className="w-5 h-5 text-ubii-ink" strokeWidth={1.75} aria-hidden="true" />;
+};
+
 export function HistoryView({ transactions }: HistoryViewProps) {
   return (
-    <main className="p-5 animate-fade-in space-y-4 pb-20">
-      <div className="pt-2">
-        <h1 className="text-xl font-extrabold text-white">Historial de Movimientos</h1>
-        <p className="text-xs text-slate-400">Registro de desembolsos, cuotas y transferencias P2P</p>
+    <section className="px-4 md:px-0 py-4 md:py-6 space-y-4">
+      <div>
+        <h1 className="text-h1 text-ubii-ink">Historial de movimientos</h1>
+        <p className="text-meta text-ubii-muted mt-1">Desembolsos, cuotas y transferencias P2P.</p>
       </div>
 
-      <div className="space-y-2.5">
-        {transactions.length === 0 ? (
-          <div className="p-6 rounded-3xl bg-ubii-card border border-ubii-border text-center text-xs text-slate-400">
-            No hay transacciones registradas todavía.
-          </div>
-        ) : (
-          transactions.map((tx) => (
-            <div
-              key={tx.id}
-              className="p-4 rounded-2xl bg-ubii-card border border-ubii-border flex items-center justify-between text-xs"
-            >
-              <div className="flex items-center gap-3">
-                <div
-                  className={`w-10 h-10 rounded-2xl flex items-center justify-center ${
-                    tx.type === 'disbursement' || tx.type === 'transfer_received'
-                      ? 'bg-ubii-emerald/20 text-ubii-emerald'
-                      : tx.type === 'level_up'
-                      ? 'bg-amber-500/20 text-amber-400'
-                      : tx.type === 'transfer_sent'
-                      ? 'bg-ubii-cyan/20 text-ubii-cyan'
-                      : 'bg-ubii-purple/20 text-ubii-purpleLight'
-                  }`}
-                >
-                  {tx.type === 'disbursement' || tx.type === 'transfer_received' ? (
-                    <ArrowDownLeft className="w-5 h-5" />
-                  ) : tx.type === 'level_up' ? (
-                    <Trophy className="w-5 h-5" />
-                  ) : tx.type === 'transfer_sent' ? (
-                    <Send className="w-4 h-4" />
-                  ) : (
-                    <ArrowUpRight className="w-5 h-5" />
-                  )}
-                </div>
-                <div>
-                  <span className="font-bold text-white block text-sm">{tx.title}</span>
-                  <span className="text-[11px] text-slate-400">{tx.description}</span>
-                  <span className="text-[10px] text-slate-500 block mt-0.5">{tx.date}</span>
-                </div>
-              </div>
-              <div className="text-right">
-                <span
-                  className={`font-black text-sm block ${
-                    tx.positive ? 'text-ubii-emerald' : 'text-slate-200'
-                  }`}
-                >
-                  {tx.positive ? '+' : '-'}${Number(tx.amount).toFixed(2)}
+      {transactions.length === 0 ? (
+        <div className="ubii-card p-6">
+          <h2 className="text-h2 text-ubii-ink">Todavía no hay movimientos</h2>
+          <p className="text-body text-ubii-muted mt-1">
+            Aquí aparecerán tus desembolsos, pagos de cuota y transferencias en cuanto se registren.
+          </p>
+        </div>
+      ) : (
+        <ul className="ubii-card divide-y divide-ubii-border">
+          {transactions.map((tx) => (
+            <li key={tx.id} className="p-4 flex items-center justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-sm bg-ubii-inset flex items-center justify-center shrink-0">
+                  {txIcon(tx)}
                 </span>
+                <div className="min-w-0">
+                  <p className="text-body font-semibold text-ubii-ink">{tx.title}</p>
+                  <p className="text-meta text-ubii-muted">{tx.description}</p>
+                  <p className="text-meta text-ubii-muted mt-0.5">{tx.date}</p>
+                </div>
               </div>
-            </div>
-          ))
-        )}
-      </div>
-    </main>
+              <p
+                className={`text-body font-semibold ubii-num shrink-0 ${tx.positive ? 'text-ubii-ok' : 'text-ubii-ink'}`}
+              >
+                {tx.positive ? '+' : '-'}
+                {formatUSD(tx.amount)}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

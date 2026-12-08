@@ -1,16 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
-  <rect width="512" height="512" rx="128" fill="#0B0E14"/>
-  <circle cx="256" cy="256" r="180" fill="url(#grad)" opacity="0.2"/>
-  <path d="M160 210C160 160.294 200.294 120 250 120C299.706 120 340 160.294 340 210V302C340 351.706 299.706 392 250 392C200.294 392 160 351.706 160 302V210Z" stroke="url(#grad)" stroke-width="36" stroke-linecap="round"/>
-  <circle cx="250" cy="256" r="38" fill="url(#grad2)"/>
-  <defs>
-    <linearGradient id="grad" x1="160" y1="120" x2="340" y2="392" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#00F2FE"/>
-      <stop offset="1" stop-color="#6C5CE7"/>
-    </linearGradient>
-    <linearGradient id="grad2" x1="212" y1="218" x2="288" y2="294" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#00F2FE"/>
-      <stop offset="1" stop-color="#6C5CE7"/>
-    </linearGradient>
-  </defs>
+  <rect width="512" height="512" rx="112" fill="#F6F5F0"/>
+  <path d="M68 113v165a135 135 0 0 0 270 0V113" stroke="#0B5D4B" stroke-width="56" stroke-linecap="round"/>
+  <path d="M174 399V234a135 135 0 0 1 270 0v165" stroke="#0B5D4B" stroke-width="56" stroke-linecap="round"/>
 </svg>

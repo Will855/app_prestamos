@@ -1,5 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { Camera, RefreshCw, Check, X, AlertCircle, FlipHorizontal, Upload, Sparkles } from 'lucide-react';
+import { Camera, RefreshCw, Check, AlertCircle, FlipHorizontal, Upload } from 'lucide-react';
+import { ModalShell } from './ui/ModalShell';
+import { useDialog } from '../hooks/useDialog';
 
 interface CameraCaptureModalProps {
   isOpen: boolean;
@@ -203,161 +205,127 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
     }
   };
 
+  useDialog(isOpen, handleClose);
+
   if (!isOpen) return null;
 
+  const guideLabel = frameType === 'oval' ? 'Centra tu rostro' : 'Alinea tu cédula aquí';
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/90 backdrop-blur-md animate-fade-in">
-      <div className="w-full max-w-sm rounded-3xl bg-[#121824] border border-white/10 text-white shadow-2xl relative overflow-hidden flex flex-col max-h-[92vh]">
-        {/* Header */}
-        <div className="p-4 flex items-center justify-between border-b border-white/5">
-          <div>
-            <h3 className="text-sm font-bold text-white flex items-center gap-1.5">
-              <Camera className="w-4 h-4 text-[#00F0FF]" />
-              {title}
-            </h3>
-            <p className="text-[11px] text-gray-400">{instructions}</p>
+    <ModalShell
+      isOpen={isOpen}
+      onClose={handleClose}
+      title={title}
+      subtitle={instructions}
+      icon={<Camera className="w-5 h-5" strokeWidth={1.75} />}
+      size="sm"
+      bodyClassName="flex flex-col"
+    >
+      {/* Visor */}
+      <div className="relative bg-black min-h-[320px] max-h-[420px] flex items-center justify-center overflow-hidden">
+        {cameraError ? (
+          <div className="p-6 text-center space-y-4">
+            <span className="w-12 h-12 rounded-sm bg-ubii-warn-bg text-ubii-warn flex items-center justify-center mx-auto">
+              <AlertCircle className="w-6 h-6" strokeWidth={1.75} aria-hidden="true" />
+            </span>
+            <p className="text-body text-white">{cameraError}</p>
+
+            <label className="ubii-btn-primary cursor-pointer focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ubii-accent">
+              <Upload className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+              <span>Subir foto del dispositivo</span>
+              <input
+                type="file"
+                accept="image/*"
+                capture={currentFacingMode === 'user' ? 'user' : 'environment'}
+                onChange={handleFileUpload}
+                className="sr-only"
+              />
+            </label>
           </div>
-          <button
-            onClick={handleClose}
-            className="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center text-gray-400 hover:text-white transition"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+        ) : capturedImage ? (
+          <div className="relative w-full h-full flex items-center justify-center">
+            <img src={capturedImage} alt="Captura de verificación de identidad" className="w-full h-full object-cover" />
+            <span className="absolute top-3 left-3 bg-ubii-surface px-2.5 py-1 rounded-sm text-meta text-ubii-ok font-semibold flex items-center gap-1.5">
+              <Check className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
+              Foto capturada
+            </span>
+          </div>
+        ) : (
+          <div className="relative w-full h-full flex items-center justify-center">
+            <video
+              ref={videoRef}
+              autoPlay
+              playsInline
+              muted
+              className={`w-full h-full object-cover ${currentFacingMode === 'user' ? 'scale-x-[-1]' : ''}`}
+            />
 
-        {/* Viewfinder Area */}
-        <div className="relative flex-1 bg-black min-h-[320px] max-h-[420px] flex items-center justify-center overflow-hidden">
-          {cameraError ? (
-            <div className="p-6 text-center space-y-4">
-              <div className="w-12 h-12 rounded-2xl bg-amber-500/20 text-amber-400 flex items-center justify-center mx-auto">
-                <AlertCircle className="w-6 h-6" />
-              </div>
-              <p className="text-xs text-gray-300 leading-relaxed">{cameraError}</p>
-              
-              {/* File upload fallback */}
-              <div>
-                <label className="cursor-pointer inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#7B2CBF] to-[#00F0FF] text-black font-bold text-xs shadow-lg active:scale-95 transition">
-                  <Upload className="w-4 h-4" />
-                  <span>Subir Foto del Dispositivo</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    capture={currentFacingMode === 'user' ? 'user' : 'environment'}
-                    onChange={handleFileUpload}
-                    className="hidden"
-                  />
-                </label>
+            {/* Guias de encuadre */}
+            <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
+              <div
+                className={`border-2 border-dashed border-white flex items-center justify-center ${
+                  frameType === 'oval' ? 'w-48 h-64 rounded-full' : 'w-72 h-44 rounded-md'
+                }`}
+              >
+                <span className="bg-black/70 px-2.5 py-1 rounded-sm text-meta font-semibold text-white">
+                  {guideLabel}
+                </span>
               </div>
             </div>
-          ) : capturedImage ? (
-            /* Snapshot Preview */
-            <div className="relative w-full h-full flex items-center justify-center">
-              <img
-                src={capturedImage}
-                alt="Captura KYC"
-                className="w-full h-full object-cover rounded-xl"
-              />
-              <div className="absolute top-3 left-3 bg-black/60 backdrop-blur-md px-3 py-1 rounded-full text-[11px] text-emerald-400 font-semibold border border-emerald-500/30 flex items-center gap-1.5">
-                <Check className="w-3.5 h-3.5" />
-                <span>Foto capturada</span>
-              </div>
-            </div>
-          ) : (
-            /* Live Camera Feed */
-            <div className="relative w-full h-full flex items-center justify-center">
-              <video
-                ref={videoRef}
-                autoPlay
-                playsInline
-                muted
-                className={`w-full h-full object-cover ${currentFacingMode === 'user' ? 'scale-x-[-1]' : ''}`}
-              />
 
-              {/* Guiding Overlays (Binance KYC Style) */}
-              {frameType === 'oval' ? (
-                /* Oval Guide for Face Selfie */
-                <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-center">
-                  <div className="w-48 h-64 border-2 border-dashed border-[#00F0FF] rounded-full shadow-[0_0_40px_rgba(0,240,255,0.25)] flex items-center justify-center">
-                    <span className="text-[10px] uppercase font-bold text-[#00F0FF] bg-black/60 px-2 py-0.5 rounded-full">
-                      Centra tu rostro
-                    </span>
-                  </div>
-                </div>
-              ) : (
-                /* Rectangular Guide for Cédula ID */
-                <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-center">
-                  <div className="w-72 h-44 border-2 border-dashed border-[#00F0FF] rounded-2xl shadow-[0_0_40px_rgba(0,240,255,0.25)] flex items-center justify-center">
-                    <span className="text-[10px] uppercase font-bold text-[#00F0FF] bg-black/60 px-2 py-0.5 rounded-full">
-                      Alinea tu Cédula aquí
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              {/* Flip camera toggle button */}
-              <button
-                type="button"
-                onClick={toggleFacingMode}
-                className="absolute top-3 right-3 p-2 rounded-xl bg-black/60 backdrop-blur-md text-white hover:bg-black/80 transition"
-                title="Cambiar de cámara"
-              >
-                <FlipHorizontal className="w-4 h-4" />
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Footer Actions */}
-        <div className="p-4 bg-[#0B0E14] border-t border-white/5">
-          {capturedImage ? (
-            <div className="flex gap-2.5">
-              <button
-                type="button"
-                onClick={handleRetake}
-                className="flex-1 py-3 rounded-2xl bg-slate-800 text-gray-300 font-bold text-xs hover:bg-slate-700 active:scale-95 transition flex items-center justify-center gap-1.5"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Repetir</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirm}
-                className="flex-1 py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-400 text-black font-extrabold text-xs shadow-lg shadow-emerald-500/20 active:scale-95 transition flex items-center justify-center gap-1.5"
-              >
-                <Check className="w-3.5 h-3.5" />
-                <span>Usar Esta Foto</span>
-              </button>
-            </div>
-          ) : !cameraError ? (
-            <div className="flex items-center justify-between">
-              {/* Optional gallery fallback */}
-              <label className="cursor-pointer text-gray-400 hover:text-white p-2 text-xs flex items-center gap-1">
-                <Upload className="w-4 h-4" />
-                <span className="text-[11px]">Galería</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture={currentFacingMode === 'user' ? 'user' : 'environment'}
-                  onChange={handleFileUpload}
-                  className="hidden"
-                />
-              </label>
-
-              {/* Shutter Button */}
-              <button
-                type="button"
-                onClick={takeSnapshot}
-                disabled={isLoadingCamera}
-                className="w-16 h-16 rounded-full border-4 border-white p-1 flex items-center justify-center active:scale-90 transition mx-auto disabled:opacity-50"
-              >
-                <div className="w-full h-full rounded-full bg-gradient-to-tr from-[#7B2CBF] to-[#00F0FF] shadow-lg shadow-[#00F0FF]/30" />
-              </button>
-
-              <div className="w-12" /> {/* Spacer */}
-            </div>
-          ) : null}
-        </div>
+            <button
+              type="button"
+              onClick={toggleFacingMode}
+              className="absolute top-3 right-3 w-11 h-11 inline-flex items-center justify-center rounded-md bg-black/70 text-white hover:bg-black transition-colors duration-150 ease-ubii"
+              aria-label="Cambiar de cámara"
+            >
+              <FlipHorizontal className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          </div>
+        )}
       </div>
-    </div>
+
+      {/* Acciones */}
+      <div className="p-4 bg-ubii-surface">
+        {capturedImage ? (
+          <div className="flex gap-2">
+            <button type="button" onClick={handleRetake} className="ubii-btn-secondary flex-1">
+              <RefreshCw className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+              <span>Repetir</span>
+            </button>
+            <button type="button" onClick={handleConfirm} className="ubii-btn-primary flex-1">
+              <Check className="w-4 h-4" strokeWidth={2} aria-hidden="true" />
+              <span>Usar esta foto</span>
+            </button>
+          </div>
+        ) : !cameraError ? (
+          <div className="flex items-center justify-between">
+            <label className="ubii-btn-ghost cursor-pointer focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ubii-accent">
+              <Upload className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+              <span>Galería</span>
+              <input
+                type="file"
+                accept="image/*"
+                capture={currentFacingMode === 'user' ? 'user' : 'environment'}
+                onChange={handleFileUpload}
+                className="sr-only"
+              />
+            </label>
+
+            <button
+              type="button"
+              onClick={takeSnapshot}
+              disabled={isLoadingCamera}
+              className="w-16 h-16 rounded-full border-4 border-ubii-ink p-1 flex items-center justify-center transition-transform duration-150 ease-ubii active:scale-95 disabled:opacity-50"
+              aria-label="Tomar foto"
+            >
+              <span className="w-full h-full rounded-full bg-ubii-accent" />
+            </button>
+
+            <span className="w-20" aria-hidden="true" />
+          </div>
+        ) : null}
+      </div>
+    </ModalShell>
   );
 };
