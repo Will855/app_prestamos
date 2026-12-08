@@ -41,7 +41,12 @@ export const CreditLedger: React.FC<CreditLedgerProps> = ({
   const wallet = currencyMode === 'USD' ? formatUSD(user.walletBalance ?? 0) : formatVES(walletVES);
 
   return (
-    <section aria-labelledby="credit-ledger-title" className="ubii-ledger p-5">
+    /*
+      En movil la libreta respira 4 px menos a los lados: a 320 px la cifra
+      grande en bolivares ("Bs. 1.079.378,38") no cabia en una linea y se
+      partia por la mitad. El relleno vertical y el de escritorio no cambian.
+    */
+    <section aria-labelledby="credit-ledger-title" className="ubii-ledger px-4 py-5 sm:px-5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 id="credit-ledger-title" className="text-body font-semibold text-ubii-ground">
@@ -64,10 +69,18 @@ export const CreditLedger: React.FC<CreditLedgerProps> = ({
         </button>
       </div>
 
-      <p className="mt-4 text-figure ubii-num text-ubii-ground">{showBalance ? primary : hidden}</p>
-      <p className="mt-1.5 text-meta ubii-num text-ubii-ground/80">{showBalance ? secondary : hidden}</p>
+      <p className="mt-4 text-figure ubii-num text-ubii-ground break-words">
+        {showBalance ? primary : hidden}
+      </p>
+      <p className="mt-1.5 text-meta ubii-num text-ubii-ground/80 break-words">
+        {showBalance ? secondary : hidden}
+      </p>
 
-      <dl className="mt-4 pt-4 border-t border-ubii-ledger-border grid grid-cols-2 gap-4 text-meta">
+      {/*
+        En movil el par de cifras cae a una columna: en dos columnas, un monto
+        largo en bolivares no cabe en 320 px y empuja la tarjeta de borde.
+      */}
+      <dl className="mt-4 pt-4 border-t border-ubii-ledger-border grid grid-cols-1 sm:grid-cols-2 gap-4 text-meta">
         <div>
           <dt className="text-ubii-ground/70">Cupo total</dt>
           <dd className="ubii-num font-semibold text-ubii-ground mt-0.5">{showBalance ? total : hidden}</dd>

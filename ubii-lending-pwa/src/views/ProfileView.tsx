@@ -62,7 +62,7 @@ export function ProfileView({ user, onLogout }: ProfileViewProps) {
 
       <div className="grid gap-4 md:gap-6 lg:grid-cols-12 items-start">
         {/* Ficha del titular */}
-        <div className="ubii-card lg:col-span-5">
+        <div className="ubii-card lg:col-span-5 min-w-0">
           <div className="p-4 flex items-center gap-3 border-b border-ubii-border">
             <span
               className="w-12 h-12 rounded-full bg-ubii-inset border border-ubii-border flex items-center justify-center text-body font-semibold text-ubii-ink shrink-0"
@@ -93,7 +93,7 @@ export function ProfileView({ user, onLogout }: ProfileViewProps) {
             )}
             <div className="px-4 py-3 flex items-center justify-between gap-4">
               <dt className="text-ubii-muted">Línea de crédito total</dt>
-              <dd className="ubii-num font-semibold text-ubii-ink text-right">{formatUSD(user.totalLimit)}</dd>
+              <dd className="ubii-num font-semibold text-ubii-ink text-right min-w-0 break-words">{formatUSD(user.totalLimit)}</dd>
             </div>
             <div className="px-4 py-3 flex items-center justify-between gap-4">
               <dt className="text-ubii-muted">Puntaje crediticio</dt>
@@ -103,7 +103,7 @@ export function ProfileView({ user, onLogout }: ProfileViewProps) {
         </div>
 
         {/* Cuentas de desembolso */}
-        <div className="ubii-card lg:col-span-7">
+        <div className="ubii-card lg:col-span-7 min-w-0">
           <div className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-ubii-border">
             <div className="min-w-0">
               <h2 className="text-h2 text-ubii-ink">Cuentas de desembolso</h2>

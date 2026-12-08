@@ -387,7 +387,7 @@ export function AuthScreen({ onSuccess }: AuthScreenProps) {
     <div className="min-h-screen bg-ubii-ground text-ubii-ink">
       <div className="mx-auto max-w-[480px] min-[900px]:max-w-none min-[900px]:grid min-[900px]:grid-cols-12 min-[900px]:min-h-screen">
         {/* Panel de identidad: en escritorio es la columna izquierda; en movil, la cabecera. */}
-        <aside className="px-4 pt-5 pb-4 min-[900px]:col-span-5 min-[900px]:px-10 min-[900px]:py-12 min-[900px]:bg-ubii-ledger min-[900px]:text-ubii-ground min-[900px]:border-r min-[900px]:border-ubii-ledger-border min-[900px]:flex min-[900px]:flex-col">
+        <aside className="px-4 pt-5 pb-4 min-w-0 min-[900px]:col-span-5 min-[900px]:px-10 min-[900px]:py-12 min-[900px]:bg-ubii-ledger min-[900px]:text-ubii-ground min-[900px]:border-r min-[900px]:border-ubii-ledger-border min-[900px]:flex min-[900px]:flex-col">
           <div>
             <UbiiLogo className="min-[900px]:hidden" />
             <UbiiLogo tone="light" className="hidden min-[900px]:inline-flex" />
@@ -411,7 +411,7 @@ export function AuthScreen({ onSuccess }: AuthScreenProps) {
         </aside>
 
         {/* Columna del formulario */}
-        <div className="px-4 pb-8 min-[900px]:col-span-7 min-[900px]:px-10 min-[900px]:py-12 min-[900px]:flex min-[900px]:flex-col min-[900px]:justify-center">
+        <div className="px-4 pb-8 min-w-0 min-[900px]:col-span-7 min-[900px]:px-10 min-[900px]:py-12 min-[900px]:flex min-[900px]:flex-col min-[900px]:justify-center">
           <div className="w-full min-[900px]:max-w-md min-[900px]:mx-auto">
             {/* Pestanas: borde inferior de 2 px en la activa */}
             {step !== 5 && (

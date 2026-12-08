@@ -183,7 +183,7 @@ export function StaffPortfolioView({
         ) : (
           <ul className="grid gap-3 lg:grid-cols-2">
             {filteredLoans.map((loan) => (
-              <li key={loan.id}>
+              <li key={loan.id} className="min-w-0">
                 <LoanRow loan={loan} onOpenBorrower={onOpenBorrower} onOpenCollection={onOpenCollection} />
               </li>
             ))}
@@ -194,7 +194,7 @@ export function StaffPortfolioView({
       ) : (
         <ul className="grid gap-3 lg:grid-cols-2">
           {filteredDelinquency.map((item) => (
-            <li key={item.installment_id}>
+            <li key={item.installment_id} className="min-w-0">
               <DelinquencyRow item={item} onOpenBorrower={onOpenBorrower} />
             </li>
           ))}
@@ -244,7 +244,7 @@ function LoanRow({
         <ChevronRight className="w-5 h-5 text-ubii-muted shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden="true" />
       </button>
 
-      <dl className="grid grid-cols-3 gap-2 mt-3 pt-3 border-t border-ubii-border text-meta">
+      <dl className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-3 pt-3 border-t border-ubii-border text-meta">
         <div>
           <dt className="text-ubii-muted">Colocado</dt>
           <dd className="ubii-num font-semibold text-ubii-ink mt-0.5">{fmt(loan.amount)}</dd>

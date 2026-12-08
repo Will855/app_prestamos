@@ -56,11 +56,11 @@ export function LoansView({ activeLoan, onPayNextInstallment, onRequestLoan }: L
 
       {activeLoan ? (
         <div className="grid gap-6 lg:grid-cols-12 items-start">
-          <div className="lg:col-span-5">
+          <div className="lg:col-span-5 min-w-0">
             <ActiveLoanCard loan={activeLoan} onPayNextInstallment={onPayNextInstallment} />
           </div>
 
-          <div className="ubii-card overflow-hidden lg:col-span-7">
+          <div className="ubii-card overflow-x-auto overflow-y-hidden lg:col-span-7 min-w-0">
             <h2 className="text-h2 text-ubii-ink px-4 py-3 border-b border-ubii-border">Cronograma de pagos</h2>
             <table className="w-full text-meta">
               <caption className="sr-only">

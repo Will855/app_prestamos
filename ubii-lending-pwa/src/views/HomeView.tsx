@@ -61,8 +61,13 @@ export function HomeView({
         onLogout={onLogout}
       />
 
+      {/*
+        `min-w-0` en cada hijo del grid: sin el, el ancho minimo automatico
+        (`min-width: auto`) de los items de grid impide que la columna encoja
+        por debajo del contenido y la pagina se desborda en movil.
+      */}
       <div className="px-4 md:px-0 pt-4 md:pt-6 grid gap-4 md:gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-7 space-y-4">
+        <div className="lg:col-span-7 space-y-4 min-w-0">
           <CreditLedger
             user={user}
             onRequestLoan={() => loans.setIsSimulatorOpen(true)}
@@ -73,7 +78,7 @@ export function HomeView({
           <GamificationBar user={user} onOpenRoadmap={() => appData.setIsRoadmapOpen(true)} />
         </div>
 
-        <div className="lg:col-span-5">
+        <div className="lg:col-span-5 min-w-0">
           <ActiveLoanCard
             loan={activeLoan}
             onPayNextInstallment={() => loans.setIsPaymentOpen(true)}
@@ -81,7 +86,7 @@ export function HomeView({
           />
         </div>
 
-        <div className="lg:col-span-12">
+        <div className="lg:col-span-12 min-w-0">
           <QuickActions
             onRequestLoan={() => loans.setIsSimulatorOpen(true)}
             onPayInstallment={() => loans.setIsPaymentOpen(true)}
@@ -92,7 +97,7 @@ export function HomeView({
           />
         </div>
 
-        <section aria-labelledby="recent-activity-title" className="lg:col-span-7">
+        <section aria-labelledby="recent-activity-title" className="lg:col-span-7 min-w-0">
           <div className="flex items-center justify-between gap-3 mb-3">
             <h2 id="recent-activity-title" className="text-h2 text-ubii-ink">
               Actividad reciente
@@ -142,7 +147,7 @@ export function HomeView({
           )}
         </section>
 
-        <footer className="lg:col-span-5 text-meta text-ubii-muted space-y-1.5 lg:border-t lg:border-ubii-border lg:pt-4">
+        <footer className="lg:col-span-5 min-w-0 text-meta text-ubii-muted space-y-1.5 lg:border-t lg:border-ubii-border lg:pt-4">
           <p className="font-semibold text-ubii-ink">Marco regulatorio</p>
           <p>
             Operaciones de crédito regidas por la normativa prudencial de la Superintendencia de las
