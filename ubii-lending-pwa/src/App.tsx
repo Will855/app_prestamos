@@ -8,13 +8,14 @@ import { StaffPortfolioView } from './views/StaffPortfolioView';
 import { StaffCollectionModal } from './components/StaffCollectionModal';
 import { AdminBackofficeModal } from './components/AdminBackofficeModal';
 import { useUbiiAuth, useUbiiLoans, useUbiiTransfers, useUbiiAppData } from './hooks';
-import { staffService, type StaffLoan } from './services/staffService';
+import { staffService, type StaffIdentity, type StaffLoan } from './services/staffService';
+import { StaffPermission, STAFF_ROLE_LABELS } from './services/permissions';
 import {
   Zap,
   Banknote as BanknoteIcon,
   AlertTriangle as AlertIcon,
-  ShieldCheck,
   LogOut as LogOutIcon,
+  ShieldCheck as ShieldIcon,
 } from 'lucide-react';
 
 type StaffTab = 'staffHome' | 'portfolio' | 'borrowers' | 'delinquency' | 'audit';
@@ -23,7 +24,7 @@ export function App() {
   const [currentTab, setCurrentTab] = useState<NavTab>('home');
   const [staffTab, setStaffTab] = useState<StaffTab>('staffHome');
   const [staffMode, setStaffMode] = useState(false);
-  const [staffRole, setStaffRole] = useState<string | null>(null);
+  const [staffIdentity, setStaffIdentity] = useState<StaffIdentity | null>(null);
   const [collectionLoan, setCollectionLoan] = useState<StaffLoan | null>(null);
   const appData = useUbiiAppData();
 
@@ -41,7 +42,7 @@ export function App() {
       transfers.setTransactions([]);
       setCurrentTab('home');
       setStaffMode(false);
-      setStaffRole(null);
+      setStaffIdentity(null);
       setStaffTab('staffHome');
     },
     onToast: appData.showToast,
@@ -83,19 +84,19 @@ export function App() {
     const checkStaff = async () => {
       if (!auth.isAuthenticated || auth.isDemoMode) {
         setStaffMode(false);
-        setStaffRole(null);
+        setStaffIdentity(null);
         return;
       }
       try {
         const identity = await staffService.getIdentity();
         if (!cancelled) {
+          setStaffIdentity(identity);
           setStaffMode(true);
-          setStaffRole(identity.role);
         }
       } catch (err: any) {
         if (!cancelled) {
+          setStaffIdentity(null);
           setStaffMode(false);
-          setStaffRole(null);
         }
       }
     };
@@ -123,6 +124,17 @@ export function App() {
 
   // --- Contexto de prestamista -------------------------------------------
   if (staffMode) {
+    // Permisos efectivos del personal (los del rol mas las excepciones por
+    // persona). La UI se dibuja con lo que la persona PUEDE hacer: un
+    // oficial de KYC ve la mesa de control y nada mas.
+    const staffPermissions = staffIdentity?.permissions ?? [];
+    const canOperatePortfolio = staffPermissions.includes(StaffPermission.STAFF_PORTFOLIO);
+    const canOpenBackoffice =
+      staffPermissions.includes(StaffPermission.KYC_PENDING_READ) ||
+      staffPermissions.includes(StaffPermission.PAYMENTS_PENDING_READ) ||
+      staffPermissions.includes(StaffPermission.STAFF_MANAGE) ||
+      staffPermissions.includes(StaffPermission.GAMIFICATION_MANAGE);
+
     return (
       <div className="min-h-screen bg-ubii-bg text-slate-100 max-w-md mx-auto relative pb-safe">
         {appData.notificationMsg && (
@@ -132,32 +144,42 @@ export function App() {
           </div>
         )}
 
-        {(staffTab === 'staffHome' || staffTab === 'portfolio') && (
+        {canOperatePortfolio && (staffTab === 'staffHome' || staffTab === 'portfolio') && (
           <StaffPortfolioView
             onToast={appData.showToast}
             onOpenCollection={(loan) => setCollectionLoan(loan)}
           />
         )}
 
-        {staffTab === 'borrowers' && (
+        {canOperatePortfolio && staffTab === 'borrowers' && (
           <StaffHomeView
             onNavigateTab={(t) => setStaffTab(t as StaffTab)}
             onToast={appData.showToast}
           />
         )}
 
-        {staffTab === 'delinquency' && (
+        {canOperatePortfolio && staffTab === 'delinquency' && (
           <StaffPortfolioView
             onToast={appData.showToast}
             onOpenCollection={(loan) => setCollectionLoan(loan)}
           />
         )}
 
+        {!canOperatePortfolio && (
+          <StaffDeskHome
+            fullName={staffIdentity?.fullName || ''}
+            role={staffIdentity?.role || ''}
+            canOpenBackoffice={canOpenBackoffice}
+            onOpenBackoffice={() => appData.setIsAdminBackofficeOpen(true)}
+          />
+        )}
+
         <StaffBottomNav
           currentTab={staffTab}
-          onChangeTab={setStaffTab}
-          canOpenBackoffice={staffRole === 'admin' || staffRole === 'supervisor' || staffRole === 'analyst'}
+          canOperatePortfolio={canOperatePortfolio}
+          canOpenBackoffice={canOpenBackoffice}
           onOpenBackoffice={() => appData.setIsAdminBackofficeOpen(true)}
+          onChangeTab={setStaffTab}
           onLogout={auth.handleLogout}
         />
 
@@ -172,9 +194,12 @@ export function App() {
         <AdminBackofficeModal
           isOpen={appData.isAdminBackofficeOpen}
           onClose={() => appData.setIsAdminBackofficeOpen(false)}
-          onActionComplete={() => appData.refreshAppData()}
-          reviewerId={auth.user.id}
-          reviewerName={auth.user.name}
+          onActionComplete={() => {
+            appData.refreshAppData();
+          }}
+          reviewerId={staffIdentity?.id || auth.user.authUserId || auth.user.id}
+          reviewerName={staffIdentity?.fullName || auth.user.name}
+          permissions={staffPermissions}
         />
       </div>
     );
@@ -251,26 +276,69 @@ export function App() {
 }
 
 /**
+ * Pantalla de un miembro de mesa que NO opera cartera (por ejemplo, el
+ * oficial de KYC): su puesto de trabajo es la mesa de control, no la
+ * cartera. Sin este bloque veria pestanas que el backend le va a negar.
+ */
+function StaffDeskHome({
+  fullName,
+  role,
+  canOpenBackoffice,
+  onOpenBackoffice,
+}: {
+  fullName: string;
+  role: string;
+  canOpenBackoffice?: boolean;
+  onOpenBackoffice?: () => void;
+}) {
+  return (
+    <div className="px-5 pt-10 pb-32">
+      <div className="rounded-3xl bg-white/5 border border-white/10 p-6">
+        <p className="text-[10px] font-bold uppercase tracking-[0.25em] text-ubii-cyan">
+          Mesa de control
+        </p>
+        <h1 className="mt-2 text-2xl font-black text-white">{fullName || 'Personal'}</h1>
+        <p className="mt-1 text-sm text-slate-400">{STAFF_ROLE_LABELS[role] || role}</p>
+        {canOpenBackoffice && onOpenBackoffice && (
+          <button
+            onClick={onOpenBackoffice}
+            className="mt-6 w-full py-3 rounded-2xl bg-gradient-to-r from-ubii-purple to-ubii-cyan text-black font-bold text-sm active:scale-95 transition"
+          >
+            Abrir mesa de control
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
  * Barra de navegacion del contexto de prestamista.
  */
 function StaffBottomNav({
   currentTab,
-  onChangeTab,
+  canOperatePortfolio,
   canOpenBackoffice,
   onOpenBackoffice,
+  onChangeTab,
   onLogout,
 }: {
   currentTab: StaffTab;
-  onChangeTab: (tab: StaffTab) => void;
+  canOperatePortfolio?: boolean;
   canOpenBackoffice?: boolean;
   onOpenBackoffice?: () => void;
+  onChangeTab: (tab: StaffTab) => void;
   onLogout: () => void;
 }) {
-  const tabs = [
-    { id: 'staffHome' as StaffTab, label: 'Cartera', icon: Zap },
-    { id: 'portfolio' as StaffTab, label: 'Cobrar', icon: BanknoteIcon },
-    { id: 'delinquency' as StaffTab, label: 'Mora', icon: AlertIcon },
-  ];
+  // Quien no opera cartera (por ejemplo, el oficial de KYC) no ve las
+  // pestañas de prestamos: solo la mesa de control.
+  const tabs = canOperatePortfolio
+    ? [
+        { id: 'staffHome' as StaffTab, label: 'Cartera', icon: Zap },
+        { id: 'portfolio' as StaffTab, label: 'Cobrar', icon: BanknoteIcon },
+        { id: 'delinquency' as StaffTab, label: 'Mora', icon: AlertIcon },
+      ]
+    : [];
 
   return (
     <nav className="fixed bottom-0 left-0 right-0 z-40 max-w-md mx-auto">
@@ -304,8 +372,8 @@ function StaffBottomNav({
             className="flex-1 py-1.5 flex flex-col items-center justify-center rounded-2xl text-slate-400 hover:text-ubii-cyan transition"
             title="Mesa de Control (KYC y Pagos)"
           >
-            <ShieldCheck className="w-5 h-5" />
-            <span className="text-[10px] font-semibold mt-2">Control</span>
+            <ShieldIcon className="w-5 h-5" />
+            <span className="text-[10px] font-semibold mt-2">Mesa</span>
           </button>
         )}
         <button

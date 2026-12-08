@@ -1,9 +1,11 @@
 import { useState, useCallback, useEffect } from 'react';
 import { apiService } from '../services/apiService';
+import type { PaymentDestination } from '../components/PaymentModal';
 
 export function useUbiiAppData(userId?: string) {
   const [currencyMode, setCurrencyMode] = useState<'USD' | 'VES'>('USD');
   const [bcvRate, setBcvRate] = useState<number>(896.12);
+  const [paymentDestination, setPaymentDestination] = useState<PaymentDestination | null>(null);
   const [unreadCount, setUnreadCount] = useState<number>(0);
 
   // App-level dialog & drawer state
@@ -29,8 +31,12 @@ export function useUbiiAppData(userId?: string) {
       }
       const targetUserId = overrideUserId || userId;
       if (targetUserId) {
-        const notifData = await apiService.getNotifications(targetUserId);
+        const [notifData, dest] = await Promise.all([
+          apiService.getNotifications(targetUserId),
+          apiService.getPaymentDestination().catch(() => null),
+        ]);
         setUnreadCount(notifData.unreadCount || 0);
+        setPaymentDestination(dest);
       }
     } catch (e) {
       console.warn('Error refreshing app BCV/notifs:', e);
@@ -52,6 +58,7 @@ export function useUbiiAppData(userId?: string) {
     toggleCurrencyMode,
     bcvRate,
     setBcvRate,
+    paymentDestination,
     unreadCount,
     setUnreadCount,
     isRoadmapOpen,

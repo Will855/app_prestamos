@@ -1,7 +1,21 @@
 import { query } from '../config/db.js';
-import { emailService } from './emailService.js';
+import { emailService, escapeHtml } from './emailService.js';
 import { RecipientProfile, P2PTransferResult } from '../types/index.js';
 import { AppError } from '../middlewares/errorHandler.js';
+import { AuthenticatedActor } from '../middlewares/auth.js';
+
+function maskPhone(phone: string | null | undefined): string {
+  const s = String(phone || '').trim();
+  if (s.length <= 6) return '***';
+  return `${s.slice(0, 4)}***${s.slice(-3)}`;
+}
+
+function maskEmail(email: string | null | undefined): string {
+  const s = String(email || '').trim();
+  const atIdx = s.indexOf('@');
+  if (atIdx <= 1) return '***';
+  return `${s.slice(0, 2)}***${s.slice(atIdx)}`;
+}
 
 export const p2pService = {
   /**
@@ -59,7 +73,7 @@ export const p2pService = {
       `;
       params = [cedulaType, cedulaNumber];
     } else if (digitsOnly.length >= 10) {
-      // Teléfono venezolano: normalizar 04XX o 584XX
+      // Teléfono venezolano exacto normalizado (04XX o 584XX, sin comodin LIKE %)
       const last10 = digitsOnly.slice(-10);
       const localPhone = '0' + last10;
       sql = `
@@ -67,24 +81,23 @@ export const p2pService = {
         FROM public.ubii_profiles
         WHERE phone = $1
            OR phone = $2
-           OR regexp_replace(phone, '[^0-9]', '', 'g') = $3
-           OR regexp_replace(phone, '[^0-9]', '', 'g') LIKE '%' || $4
-           OR cedula_number = $5
+           OR public.normalize_ubii_phone(phone) = $2
+           OR public.normalize_ubii_cedula(cedula_number) = public.normalize_ubii_cedula($3)
         ORDER BY (CASE WHEN phone = $1 THEN 1 WHEN phone = $2 THEN 2 ELSE 3 END)
         LIMIT 1
       `;
-      params = [raw, localPhone, digitsOnly, last10, digitsOnly];
+      params = [raw, localPhone, digitsOnly];
     } else {
       // Dígitos de cédula directa o coincidencia exacta
       sql = `
         SELECT id, full_name, cedula_type, cedula_number, phone, email, kyc_status
         FROM public.ubii_profiles
-        WHERE cedula_number = $1
+        WHERE public.normalize_ubii_cedula(cedula_number) = public.normalize_ubii_cedula($1)
            OR (cedula_type || '-' || cedula_number) = UPPER($2)
            OR (cedula_type || cedula_number) = UPPER($2)
            OR phone = $2
            OR LOWER(email) = $3
-        ORDER BY (CASE WHEN cedula_number = $1 THEN 1 ELSE 2 END)
+        ORDER BY (CASE WHEN public.normalize_ubii_cedula(cedula_number) = public.normalize_ubii_cedula($1) THEN 1 ELSE 2 END)
         LIMIT 1
       `;
       params = [digitsOnly, raw, cleanLower];
@@ -102,8 +115,8 @@ export const p2pService = {
       id: user.id,
       fullName: user.full_name,
       cedula: `${user.cedula_type}-${user.cedula_number}`,
-      phone: user.phone,
-      email: user.email,
+      phone: maskPhone(user.phone),
+      email: maskEmail(user.email),
       isVerified: user.kyc_status === 'approved',
     };
   },
@@ -165,26 +178,30 @@ export const p2pService = {
         const recUser = usersRes.rows.find((u) => u.id !== senderProfileId);
 
         if (sender?.email && !rpcResult.idempotent) {
+          const safeRecipientName = escapeHtml(recipient.name || recUser?.full_name || 'Usuario Ubii');
+          const safeRef = escapeHtml(transferRef);
           await emailService.sendMail(
             sender.email,
-            `⚡ Comprobante de Envío P2P: $${amount.toFixed(2)} USD`,
+            `Comprobante de Envío P2P: $${amount.toFixed(2)} USD`,
             `<div style="font-family: sans-serif; background: #0B0E14; color: #fff; padding: 24px; border-radius: 16px;">
               <h2 style="color: #00F0FF;">Transferencia P2P Exitosa</h2>
-              <p>Has transferido <strong>$${amount.toFixed(2)} USD</strong> (Bs. ${amountVES.toLocaleString('es-VE', { minimumFractionDigits: 2 })}) a <strong>${recipient.name || recUser?.full_name}</strong>.</p>
-              <p><strong>Referencia:</strong> ${transferRef}</p>
+              <p>Has transferido <strong>$${amount.toFixed(2)} USD</strong> (Bs. ${amountVES.toLocaleString('es-VE', { minimumFractionDigits: 2 })}) a <strong>${safeRecipientName}</strong>.</p>
+              <p><strong>Referencia:</strong> ${safeRef}</p>
               <p><strong>Tasa BCV Oficial:</strong> Bs. ${bcvRate.toFixed(2)} / USD</p>
             </div>`
           );
         }
 
         if (recUser?.email && !rpcResult.idempotent) {
+          const safeSenderName = escapeHtml(sender?.full_name || 'Un usuario de Ubii');
+          const safeRef = escapeHtml(transferRef);
           await emailService.sendMail(
             recUser.email,
-            `🎉 ¡Recibiste $${amount.toFixed(2)} USD de ${sender?.full_name || 'un usuario de Ubii'}!`,
+            `Recibiste $${amount.toFixed(2)} USD de ${sender?.full_name || 'un usuario de Ubii'}`,
             `<div style="font-family: sans-serif; background: #0B0E14; color: #fff; padding: 24px; border-radius: 16px;">
-              <h2 style="color: #34D399;">¡Pago P2P Recibido!</h2>
-              <p><strong>${sender?.full_name || 'Un usuario'}</strong> te ha transferido <strong>$${amount.toFixed(2)} USD</strong> (Bs. ${amountVES.toLocaleString('es-VE', { minimumFractionDigits: 2 })}).</p>
-              <p><strong>Referencia:</strong> ${transferRef}</p>
+              <h2 style="color: #34D399;">Pago P2P Recibido</h2>
+              <p><strong>${safeSenderName}</strong> te ha transferido <strong>$${amount.toFixed(2)} USD</strong> (Bs. ${amountVES.toLocaleString('es-VE', { minimumFractionDigits: 2 })}).</p>
+              <p><strong>Referencia:</strong> ${safeRef}</p>
               <p>Tu nuevo cupo disponible ha sido acreditado de inmediato.</p>
             </div>`
           );
@@ -269,8 +286,9 @@ export const p2pService = {
 
   /**
    * Consultar datos y estado de una solicitud de cobro por QR
+   * Oculta PII sensible (cedula completa, telefono y payer_id) salvo para el titular, pagador o personal.
    */
-  async getPaymentRequest(requestId: string) {
+  async getPaymentRequest(requestId: string, actor?: AuthenticatedActor) {
     if (!requestId) {
       throw new AppError('requestId es requerido.', 400);
     }
@@ -290,6 +308,35 @@ export const p2pService = {
       throw new AppError('Solicitud de cobro no encontrada.', 404);
     }
 
-    return res.rows[0];
+    const row = res.rows[0];
+    const isStaff = actor && actor.role !== 'borrower';
+    const isParticipant =
+      actor && (actor.profileId === row.profile_id || (row.payer_id && actor.profileId === row.payer_id));
+
+    if (isStaff || isParticipant) {
+      return row;
+    }
+
+    let sanitizedQrData = row.qr_code_data;
+    if (sanitizedQrData && typeof sanitizedQrData === 'object') {
+      const { recipientCi: _omitCi, ...rest } = sanitizedQrData as Record<string, unknown>;
+      sanitizedQrData = rest;
+    }
+
+    return {
+      id: row.id,
+      request_number: row.request_number,
+      profile_id: row.profile_id,
+      amount_usd: row.amount_usd,
+      amount_ves: row.amount_ves,
+      bcv_rate: row.bcv_rate,
+      concept: row.concept,
+      qr_code_data: sanitizedQrData,
+      status: row.status,
+      paid_at: row.paid_at,
+      expires_at: row.expires_at,
+      created_at: row.created_at,
+      recipient_name: row.recipient_name,
+    };
   },
 };

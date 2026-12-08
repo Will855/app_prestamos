@@ -1,7 +1,9 @@
 import crypto from 'crypto';
 import { config } from '../config/env.js';
 import { query } from '../config/db.js';
-import { emailService } from './emailService.js';
+import { emailService, escapeHtml } from './emailService.js';
+import { frappeService } from './frappeService.js';
+import { bcvService } from './bcvService.js';
 import { AppError } from '../middlewares/errorHandler.js';
 
 /**
@@ -150,6 +152,40 @@ export const binanceService = {
 
     if (!['USDT', 'USDC'].includes(currency)) {
       throw new AppError('Moneda no soportada por Binance Pay: use USDT o USDC.', 400);
+    }
+
+    if (request.installmentId) {
+      const instRes = await query(
+        `SELECT i.id, i.loan_id, i.status, COALESCE(i.amount_due, i.amount) AS effective_due, l.profile_id
+           FROM public.ubii_installments i
+           JOIN public.ubii_loans l ON l.id = i.loan_id
+          WHERE i.id = $1`,
+        [request.installmentId]
+      );
+      if (instRes.rowCount === 0) {
+        throw new AppError('La cuota indicada no existe.', 404);
+      }
+      const inst = instRes.rows[0];
+      if (inst.profile_id !== request.profileId) {
+        throw new AppError('No tiene permisos para generar ordenes de pago sobre cuotas de otro usuario.', 403);
+      }
+      if (inst.status === 'paid') {
+        throw new AppError('Esta cuota ya fue liquidada en su totalidad.', 409);
+      }
+
+      const igtfPercent = await bcvService.getIgtfRate();
+      const igtfRate = igtfPercent / 100.0;
+      const baseAmount = Number((amount / (1 + igtfRate)).toFixed(2));
+      const effectiveDue = Number(inst.effective_due);
+
+      if (baseAmount <= 0 || baseAmount > effectiveDue + 0.01) {
+        throw new AppError(
+          `El monto base calculado ($${baseAmount.toFixed(2)}) excede el saldo pendiente de la cuota ($${effectiveDue.toFixed(2)}).`,
+          400
+        );
+      }
+    } else if (amount < 1.0) {
+      throw new AppError('El monto minimo de recarga por Binance Pay es $1.00 USDT.', 400);
     }
 
     if (!isBinanceConfigured()) {
@@ -509,6 +545,12 @@ export const binanceService = {
     }
 
     const secretKey = config.binance.secretKey;
+    if (!secretKey || typeof secretKey !== 'string' || secretKey.trim() === '') {
+      return {
+        valid: false,
+        reason: 'Clave secreta de Binance Pay no configurada en el servidor (fail-closed).',
+      };
+    }
     const payloadToSign = `${timestampHeader}\n${nonceHeader}\n${rawBody}\n`;
 
     const expectedHex = crypto
@@ -591,33 +633,25 @@ export const binanceService = {
     }
   },
 
-  /**
-   * Procesa la notificacion de pago.
-   *
-   * Delega en la RPC `process_binance_payment`, que es atomica y
-   * idempotente: bloquea la orden, amortiza la BASE (no el total con IGTF)
-   * y contabiliza el impuesto aparte.
-   */
-  async processWebhookPayment(webhookData: BinanceWebhookPayload) {
-    let parsedData: any = {};
-    try {
-      parsedData =
-        typeof webhookData.data === 'string'
-          ? JSON.parse(webhookData.data)
-          : webhookData.data;
-    } catch {
-      parsedData = {};
-    }
+  async releaseWebhookNonce(nonce: string): Promise<void> {
+    if (!nonce || !nonce.trim()) return;
+    await query('DELETE FROM public.ubii_binance_nonces WHERE nonce = $1', [nonce.trim()]);
+  },
 
-    const merchantTradeNo = parsedData.merchantTradeNo || webhookData.bizId;
+  async reconcileOrderStatus(
+    merchantTradeNo: string,
+    rawStatus: string,
+    parsedData: Record<string, any>,
+    rawPayload: unknown
+  ) {
     if (!merchantTradeNo) {
       throw new AppError('merchantTradeNo o bizId es requerido en el payload.', 400);
     }
 
-    // El estado real viene del webhook. La RPC acepta el vocabulary
+    // El estado real viene del webhook o consulta API. La RPC acepta el vocabulario
     // normalizado (PAID / EXPIRED); el payload de Binance usa otros nombres.
-    let binanceStatus: string = webhookData.bizStatus || 'PAID';
-    if (binanceStatus === 'PAY_SUCCESS') binanceStatus = 'PAID';
+    let binanceStatus: string = rawStatus || 'PAID';
+    if (binanceStatus === 'PAY_SUCCESS' || binanceStatus === 'SUCCESS') binanceStatus = 'PAID';
     if (binanceStatus === 'PAY_CLOSED') binanceStatus = 'EXPIRED';
 
     // Validacion de monto: el total notificado por Binance debe coincidir
@@ -636,13 +670,16 @@ export const binanceService = {
 
     const expected = expectedOrder.rows[0];
 
-    if (parsedData.totalFee !== undefined && parsedData.totalFee !== null) {
+    if (binanceStatus === 'PAID') {
+      if (parsedData.totalFee === undefined || parsedData.totalFee === null) {
+        throw new AppError('El webhook PAY_SUCCESS debe incluir totalFee.', 400);
+      }
       const notified = Number(parsedData.totalFee);
       const expectedAmount = Number(expected.amount);
 
-      if (!isNaN(notified) && Math.abs(notified - expectedAmount) > 0.01) {
+      if (isNaN(notified) || Math.abs(notified - expectedAmount) > 0.01) {
         throw new AppError(
-          `El monto notificado por Binance (${notified}) no coincide con el de la orden (${expectedAmount}). No se liquida.`,
+          `El monto notificado por Binance (${parsedData.totalFee}) no coincide con el de la orden (${expectedAmount}). No se liquida.`,
           409
         );
       }
@@ -650,7 +687,7 @@ export const binanceService = {
 
     const rpcRes = await query(
       `SELECT public.process_binance_payment($1, $2, $3) as result`,
-      [merchantTradeNo, binanceStatus, JSON.stringify(webhookData)]
+      [merchantTradeNo, binanceStatus, JSON.stringify(rawPayload)]
     );
 
     const res = rpcRes.rows[0]?.result;
@@ -659,17 +696,42 @@ export const binanceService = {
       return { processed: true, idempotent: true, tradeNo: merchantTradeNo, rpcResult: res };
     }
 
-    // Comprobante por correo.
-    if (expected.email) {
+    // Comprobante por correo y sincronizacion best-effort con Frappe Core.
+    if (res?.orderType === 'loan_repayment' && res?.repayResult) {
+      try {
+        const loanMetaRes = await query(
+          `SELECT l.loan_number, l.frappe_loan_id
+             FROM public.ubii_binance_orders o
+             JOIN public.ubii_loans l ON l.id = o.loan_id
+            WHERE o.merchant_trade_no = $1
+            LIMIT 1`,
+          [merchantTradeNo]
+        );
+        const loanMeta = loanMetaRes.rows[0];
+        if (loanMeta?.frappe_loan_id) {
+          await frappeService.syncRepayment({
+            loanNumber: loanMeta.loan_number,
+            frappeLoanId: loanMeta.frappe_loan_id,
+            amount: Number(res.baseAmountUSD || expected.amount),
+            reference: merchantTradeNo,
+            paymentMethod: 'binance_pay',
+          });
+        }
+      } catch (frappeErr: any) {
+        console.warn('[Binance Pay] Frappe repayment sync warning:', frappeErr?.message);
+      }
+    }
+
+    if (expected.email && res?.status === 'PAID') {
       try {
         await emailService.sendMail(
           expected.email,
           `Pago Binance Pay Conciliado: $${Number(expected.amount).toFixed(2)} USDT`,
           `<div style="font-family: sans-serif; background: #0B0E14; color: #fff; padding: 24px; border-radius: 16px;">
             <h2 style="color: #F3BA2F;">Pago Confirmado via Binance Pay</h2>
-            <p>Hola <strong>${expected.full_name}</strong>,</p>
+            <p>Hola <strong>${escapeHtml(expected.full_name)}</strong>,</p>
             <p>Recibimos tu pago de <strong>$${Number(expected.amount).toFixed(2)} USDT</strong>.</p>
-            <p><strong>Referencia:</strong> ${merchantTradeNo}</p>
+            <p><strong>Referencia:</strong> ${escapeHtml(merchantTradeNo)}</p>
           </div>`
         );
       } catch (err: any) {
@@ -678,6 +740,31 @@ export const binanceService = {
     }
 
     return { processed: true, tradeNo: merchantTradeNo, rpcResult: res };
+  },
+
+  /**
+   * Procesa la notificacion de pago.
+   *
+   * Delega en `reconcileOrderStatus` / `process_binance_payment`.
+   */
+  async processWebhookPayment(webhookData: BinanceWebhookPayload) {
+    let parsedData: any = {};
+    try {
+      parsedData =
+        typeof webhookData.data === 'string'
+          ? JSON.parse(webhookData.data)
+          : webhookData.data;
+    } catch {
+      parsedData = {};
+    }
+
+    const merchantTradeNo = parsedData?.merchantTradeNo || webhookData.bizId;
+    return this.reconcileOrderStatus(
+      merchantTradeNo || '',
+      webhookData.bizStatus || 'PAID',
+      parsedData || {},
+      webhookData
+    );
   },
 
   /**

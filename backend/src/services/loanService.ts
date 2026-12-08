@@ -131,7 +131,10 @@ export const loanService = {
       try {
         const rateInfo = await bcvService.getBcvRate().catch(() => ({ rate: 45.85 }));
         const bcvRate = rateInfo.rate || 45.85;
-        const weeklyInstallmentUSD = amount / termWeeks;
+        const totalWithInterest = Number(rpcResult.totalAmount || amount);
+        const weeklyInstallmentUSD = Number(
+          rpcResult.weeklyInstallment || totalWithInterest / termWeeks
+        );
 
         await emailService.sendLoanDisbursementEmail(
           profile.email,

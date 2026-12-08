@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { config } from '../config/env.js';
 import { query } from '../config/db.js';
+import { getEffectivePermissions } from '../services/permissionService.js';
 import { AppError } from './errorHandler.js';
 
 /**
@@ -19,6 +20,8 @@ export interface AuthenticatedActor {
   staffId?: string;
   staffRole?: string;
   branchId?: string;
+  /** Permisos efectivos del personal (rol + excepciones por usuario). */
+  permissions?: string[];
 }
 
 declare global {
@@ -210,6 +213,96 @@ export const requireStaffRole = (...roles: string[]) => {
         return;
       }
       next();
+    });
+  };
+};
+
+/**
+ * Permisos efectivos del actor de personal.
+ *
+ * Se resuelven UNA vez por peticion y se cachean en el actor: la resolucion
+ * vive en la base (`get_ubii_staff_permissions`), no en el codigo, para que
+ * el negocio pueda conceder o quitar permisos sin tocar el backend.
+ */
+async function resolvePermissions(actor: AuthenticatedActor): Promise<string[]> {
+  if (actor.permissions) {
+    return actor.permissions;
+  }
+  if (!actor.staffId) {
+    actor.permissions = [];
+    return actor.permissions;
+  }
+
+  const effective = await getEffectivePermissions(actor.staffId);
+  actor.permissions = effective.permissions;
+  return actor.permissions;
+}
+
+/**
+ * Exige que el actor de personal tenga TODOS los permisos indicados.
+ *
+ * Granularidad fina: `requirePermission('kyc.approve')` deja pasar al
+ * oficial de KYC y al supervisor, pero no al prestamista de cobranza ni a
+ * un analyst al que el admin le haya revocado ese permiso concreto.
+ */
+export const requirePermission = (...permissions: string[]) => {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    requireStaff(req, res, (err?: any) => {
+      if (err) {
+        next(err);
+        return;
+      }
+
+      const actor = req.actor!;
+      resolvePermissions(actor)
+        .then((granted) => {
+          const missing = permissions.filter((p) => !granted.includes(p));
+          if (missing.length > 0) {
+            next(
+              new AppError(
+                `Acceso restringido: falta el permiso ${missing.join(', ')}.`,
+                403
+              )
+            );
+            return;
+          }
+          next();
+        })
+        .catch(next);
+    });
+  };
+};
+
+/**
+ * Exige que el actor de personal tenga AL MENOS UNO de los permisos.
+ *
+ * Se usa en las puertas que abren un modulo completo (por ejemplo, la mesa
+ * de control: con `kyc.pending.read` o con `payments.pending.read` basta
+ * para entrar, y dentro cada boton se filtra por su propio permiso).
+ */
+export const requireAnyPermission = (...permissions: string[]) => {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    requireStaff(req, res, (err?: any) => {
+      if (err) {
+        next(err);
+        return;
+      }
+
+      const actor = req.actor!;
+      resolvePermissions(actor)
+        .then((granted) => {
+          if (!permissions.some((p) => granted.includes(p))) {
+            next(
+              new AppError(
+                `Acceso restringido: se requiere uno de estos permisos: ${permissions.join(', ')}.`,
+                403
+              )
+            );
+            return;
+          }
+          next();
+        })
+        .catch(next);
     });
   };
 };

@@ -71,6 +71,45 @@ export const validateParams = (requiredParams: string[]) => {
   };
 };
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isValidUuid(value: unknown): boolean {
+  return typeof value === 'string' && UUID_REGEX.test(value.trim());
+}
+
+/**
+ * Validates that named route params are well-formed UUIDs (returns HTTP 400 on invalid format).
+ */
+export const validateUuidParams = (paramNames: string[]) => {
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    for (const name of paramNames) {
+      const val = req.params[name];
+      if (!isValidUuid(val)) {
+        return next(new AppError(`El parametro '${name}' debe ser un UUID valido.`, 400));
+      }
+    }
+    next();
+  };
+};
+
+/**
+ * Validates that named body fields, when present, are well-formed UUIDs.
+ */
+export const validateUuidBody = (fieldNames: string[]) => {
+  return (req: Request, _res: Response, next: NextFunction): void => {
+    if (!req.body || typeof req.body !== 'object') {
+      return next();
+    }
+    for (const name of fieldNames) {
+      const val = req.body[name];
+      if (val !== undefined && val !== null && val !== '' && !isValidUuid(val)) {
+        return next(new AppError(`El campo '${name}' debe ser un UUID valido.`, 400));
+      }
+    }
+    next();
+  };
+};
+
 /**
  * Validates that required parameters exist in req.query.
  */

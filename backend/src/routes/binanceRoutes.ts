@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { binanceService } from '../services/binanceService.js';
 import { validateBody } from '../middlewares/validateRequest.js';
-import { asyncHandler } from '../middlewares/errorHandler.js';
+import { asyncHandler, AppError } from '../middlewares/errorHandler.js';
 import { requireAuth, requireProfileId } from '../middlewares/auth.js';
 import { CreateBinanceOrderDto, BinancePayoutDto, ApiResponse } from '../types/index.js';
 
@@ -121,13 +121,22 @@ binanceWebhookRouter.post(
     console.log('[Binance Pay Webhook] Verified signature successfully. Event:', payload.bizStatus);
 
     if (payload.bizStatus === 'PAY_SUCCESS') {
-      const processResult = await binanceService.processWebhookPayment(payload);
-      res.json({
-        returnCode: 'SUCCESS',
-        returnMessage: null,
-        data: processResult,
-      });
-      return;
+      try {
+        const processResult = await binanceService.processWebhookPayment(payload);
+        res.json({
+          returnCode: 'SUCCESS',
+          returnMessage: null,
+          data: processResult,
+        });
+        return;
+      } catch (err: any) {
+        // Si falla por error transitorio (no por rechazo 4xx de negocio),
+        // se libera la nonce para permitir reintentos legitimos de Binance.
+        if (!(err instanceof AppError && err.statusCode < 500)) {
+          await binanceService.releaseWebhookNonce(nonceHeader!).catch(() => undefined);
+        }
+        throw err;
+      }
     }
 
     res.json({

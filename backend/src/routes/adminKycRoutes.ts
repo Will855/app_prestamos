@@ -1,15 +1,19 @@
 import { Router, Request, Response } from 'express';
 import { kycService } from '../services/kycService.js';
-import { validateBody } from '../middlewares/validateRequest.js';
+import { validateBody, validateUuidBody } from '../middlewares/validateRequest.js';
 import { asyncHandler } from '../middlewares/errorHandler.js';
-import { requireStaff } from '../middlewares/auth.js';
+import { requirePermission } from '../middlewares/auth.js';
+import { StaffPermission } from '../services/permissionService.js';
 import { ApiResponse, PendingKycItem, ApproveKycDto, RejectKycDto } from '../types/index.js';
 import { complianceLimiter } from '../middlewares/rateLimiter.js';
 
 export const adminKycRouter = Router();
 
-// La mesa de control es exclusiva del personal autorizado.
-adminKycRouter.use(requireStaff);
+// La mesa de control KYC se abre por PERMISOS, no por lista de roles:
+// un oficial de KYC (kyc_officer) entra solo si tiene `kyc.pending.read`, y
+// cada boton (aprobar / rechazar) se filtra por su propio permiso. Asi un
+// admin puede revoke `kyc.approve` a una persona concreta sin cambiarle el
+// rol, y el colector de cobranza sigue sin ver nada de esto.
 
 /**
  * GET /api/admin/kyc/pending
@@ -17,6 +21,7 @@ adminKycRouter.use(requireStaff);
  */
 adminKycRouter.get(
   '/pending',
+  requirePermission(StaffPermission.KYC_PENDING_READ),
   asyncHandler(async (_req: Request, res: Response): Promise<void> => {
     const list: PendingKycItem[] = await kycService.getPendingKycList();
 
@@ -37,7 +42,9 @@ adminKycRouter.get(
 adminKycRouter.post(
   '/approve',
   complianceLimiter,
+  requirePermission(StaffPermission.KYC_APPROVE),
   validateBody<ApproveKycDto>(['profileId']),
+  validateUuidBody(['profileId']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const { profileId, notes, riskScore } = req.body;
 
@@ -45,7 +52,7 @@ adminKycRouter.post(
     // permitiria falsificar la bitacora de auditoria (atribuir la
     // aprobacion a un tercero).
     const reviewerId = req.actor!.authUserId;
-    const ipAddress = (req.headers['x-forwarded-for'] as string) || req.ip || req.socket.remoteAddress;
+    const ipAddress = (req.ip || req.socket.remoteAddress || '').slice(0, 45) || undefined;
     const userAgent = req.headers['user-agent'] || 'Ubii Admin Back-Office';
 
     const result = await kycService.approveKyc(
@@ -75,13 +82,15 @@ adminKycRouter.post(
 adminKycRouter.post(
   '/reject',
   complianceLimiter,
+  requirePermission(StaffPermission.KYC_REJECT),
   validateBody<RejectKycDto>(['profileId']),
+  validateUuidBody(['profileId']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const { profileId, reason } = req.body;
 
     // Mismo criterio: el revisor es el actor autenticado, no el body.
     const reviewerId = req.actor!.authUserId;
-    const ipAddress = (req.headers['x-forwarded-for'] as string) || req.ip || req.socket.remoteAddress;
+    const ipAddress = (req.ip || req.socket.remoteAddress || '').slice(0, 45) || undefined;
     const userAgent = req.headers['user-agent'] || 'Ubii Admin Back-Office';
 
     const result = await kycService.rejectKyc(

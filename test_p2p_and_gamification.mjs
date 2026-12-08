@@ -85,14 +85,14 @@ async function runTests() {
     console.log('--- 2. PRUEBA DE TRANSFERENCIAS ATÓMICAS & CANDADOS ACID ---');
 
     // Cargar usuarios de prueba
-    const u1Res = await pool.query("SELECT p.id, cl.available_limit, cl.tier FROM public.ubii_profiles p JOIN public.ubii_credit_lines cl ON cl.profile_id = p.id WHERE p.cedula_number = '28123456'");
-    const u2Res = await pool.query("SELECT p.id, cl.available_limit, cl.tier FROM public.ubii_profiles p JOIN public.ubii_credit_lines cl ON cl.profile_id = p.id WHERE p.cedula_number = '29543210'");
+    const u1Res = await pool.query("SELECT p.id, cl.available_limit, cl.wallet_balance, cl.tier FROM public.ubii_profiles p JOIN public.ubii_credit_lines cl ON cl.profile_id = p.id WHERE p.cedula_number = '28123456'");
+    const u2Res = await pool.query("SELECT p.id, cl.available_limit, cl.wallet_balance, cl.tier FROM public.ubii_profiles p JOIN public.ubii_credit_lines cl ON cl.profile_id = p.id WHERE p.cedula_number = '29543210'");
     const sender = u1Res.rows[0];
     const recipient = u2Res.rows[0];
 
-    // Asegurar saldo suficiente para la prueba
-    await pool.query("UPDATE public.ubii_credit_lines SET available_limit = 50.00 WHERE profile_id = $1", [sender.id]);
-    await pool.query("UPDATE public.ubii_credit_lines SET available_limit = 50.00 WHERE profile_id = $1", [recipient.id]);
+    // Asegurar saldo de billetera suficiente para la prueba
+    await pool.query("UPDATE public.ubii_credit_lines SET wallet_balance = 50.00 WHERE profile_id = $1", [sender.id]);
+    await pool.query("UPDATE public.ubii_credit_lines SET wallet_balance = 50.00 WHERE profile_id = $1", [recipient.id]);
 
     // 2.1 Prevención de Auto-transferencia
     const autoRes = await fetch(`${BACKEND_URL}/p2p/transfer`, {
@@ -121,8 +121,8 @@ async function runTests() {
     assert(!overRes.ok && overData.error.includes('Saldo disponible insuficiente'), 'Prevención de sobregiro rechaza montos mayores al disponible');
 
     // 2.3 Límites de Tier (Bronce: máximo $100)
-    // Otorgamos temporalmente 200 de saldo para probar el techo del tier
-    await pool.query("UPDATE public.ubii_credit_lines SET available_limit = 200.00, tier = 'bronce' WHERE profile_id = $1", [sender.id]);
+    // Otorgamos temporalmente 200 de saldo de billetera para probar el techo del tier
+    await pool.query("UPDATE public.ubii_credit_lines SET wallet_balance = 200.00, tier = 'bronce' WHERE profile_id = $1", [sender.id]);
     const tierRes = await fetch(`${BACKEND_URL}/p2p/transfer`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -135,8 +135,8 @@ async function runTests() {
     const tierData = await tierRes.json();
     assert(!tierRes.ok && tierData.error.includes('monto máximo para tu nivel (BRONCE)'), 'Límite de Tier Bronce ($100 max) bloquea operaciones excesivas');
 
-    // Restaurar saldo
-    await pool.query("UPDATE public.ubii_credit_lines SET available_limit = 50.00 WHERE profile_id = $1", [sender.id]);
+    // Restaurar saldo de billetera
+    await pool.query("UPDATE public.ubii_credit_lines SET wallet_balance = 50.00 WHERE profile_id = $1", [sender.id]);
 
     // 2.4 Transferencia Atómica Válida
     const initialSenderBalance = 50.00;
@@ -160,12 +160,12 @@ async function runTests() {
     assert(txData.transferRef && txData.transferRef.startsWith('TRF-'), `Referencia generada correctamente: ${txData.transferRef}`);
     assert(txData.amountUSD === 10.00 && txData.amountVES > 0, `Monto bimonetario calculado: $${txData.amountUSD} USD = Bs. ${txData.amountVES}`);
 
-    // Verificar en base de datos: balances de ambas cuentas
-    const senderDb = (await pool.query("SELECT available_limit FROM public.ubii_credit_lines WHERE profile_id = $1", [sender.id])).rows[0];
-    const recipientDb = (await pool.query("SELECT available_limit FROM public.ubii_credit_lines WHERE profile_id = $1", [recipient.id])).rows[0];
+    // Verificar en base de datos: balances de billetera de ambas cuentas
+    const senderDb = (await pool.query("SELECT wallet_balance FROM public.ubii_credit_lines WHERE profile_id = $1", [sender.id])).rows[0];
+    const recipientDb = (await pool.query("SELECT wallet_balance FROM public.ubii_credit_lines WHERE profile_id = $1", [recipient.id])).rows[0];
 
-    assert(Number(senderDb.available_limit) === initialSenderBalance - transferAmount, `Débito exacto al emisor: $${senderDb.available_limit} (esperado: $40.00)`);
-    assert(Number(recipientDb.available_limit) === initialRecipientBalance + transferAmount, `Crédito exacto al receptor: $${recipientDb.available_limit} (esperado: $60.00)`);
+    assert(Number(senderDb.wallet_balance) === initialSenderBalance - transferAmount, `Débito exacto al emisor: $${senderDb.wallet_balance} (esperado: $40.00)`);
+    assert(Number(recipientDb.wallet_balance) === initialRecipientBalance + transferAmount, `Crédito exacto al receptor: $${recipientDb.wallet_balance} (esperado: $60.00)`);
 
     // Verificar registro en tabla ubii_transfers
     const trfRecord = (await pool.query("SELECT * FROM public.ubii_transfers WHERE idempotency_key = $1", [idempKey])).rows[0];
@@ -187,8 +187,8 @@ async function runTests() {
     assert(retryRes.ok && retryData.idempotent === true, 'Reintento con misma idempotencyKey detectado como idéntico (idempotent: true)');
     
     // Verificar que NO se debitó doble
-    const senderDbAfterRetry = (await pool.query("SELECT available_limit FROM public.ubii_credit_lines WHERE profile_id = $1", [sender.id])).rows[0];
-    assert(Number(senderDbAfterRetry.available_limit) === initialSenderBalance - transferAmount, 'Idempotencia verificada: Saldo del emisor no sufrió doble débito');
+    const senderDbAfterRetry = (await pool.query("SELECT wallet_balance FROM public.ubii_credit_lines WHERE profile_id = $1", [sender.id])).rows[0];
+    assert(Number(senderDbAfterRetry.wallet_balance) === initialSenderBalance - transferAmount, 'Idempotencia verificada: Saldo del emisor no sufrió doble débito');
 
     console.log('');
 

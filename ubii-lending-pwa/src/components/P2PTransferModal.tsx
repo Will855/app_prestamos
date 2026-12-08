@@ -64,11 +64,12 @@ export const P2PTransferModal: React.FC<P2PTransferModalProps> = ({
       ? 300
       : 100;
 
+  const walletBalance = Number(user.walletBalance ?? 0);
   const parsedAmount = parseFloat(amountUSD) || 0;
   const amountVES = parsedAmount * bcvRate;
   const isAmountValid =
     parsedAmount > 0 &&
-    parsedAmount <= user.availableLimit &&
+    parsedAmount <= walletBalance &&
     parsedAmount <= tierMaxLimit;
 
   // Execute atomic transfer
@@ -276,10 +277,10 @@ export const P2PTransferModal: React.FC<P2PTransferModalProps> = ({
                 </label>
                 <button
                   type="button"
-                  onClick={() => setAmountUSD(user.availableLimit.toString())}
+                  onClick={() => setAmountUSD(walletBalance.toString())}
                   className="text-[10px] font-bold text-ubii-cyan hover:underline"
                 >
-                  Transferir Máximo (${user.availableLimit.toFixed(2)})
+                  Transferir Billetera (${walletBalance.toFixed(2)})
                 </button>
               </div>
 
@@ -289,7 +290,7 @@ export const P2PTransferModal: React.FC<P2PTransferModalProps> = ({
                   type="number"
                   step="0.01"
                   min="0.1"
-                  max={user.availableLimit}
+                  max={walletBalance}
                   placeholder="0.00"
                   value={amountUSD}
                   onChange={(e) => setAmountUSD(e.target.value)}

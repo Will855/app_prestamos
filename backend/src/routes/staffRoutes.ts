@@ -1,10 +1,11 @@
 import { Router, Request, Response } from 'express';
 import { query } from '../config/db.js';
-import { requireStaff, requireStaffRole } from '../middlewares/auth.js';
+import { requireStaff, requirePermission } from '../middlewares/auth.js';
+import { StaffPermission, getEffectivePermissions } from '../services/permissionService.js';
 import { asyncHandler, AppError } from '../middlewares/errorHandler.js';
-import { validateBody } from '../middlewares/validateRequest.js';
+import { validateBody, validateUuidParams, validateUuidBody } from '../middlewares/validateRequest.js';
 import { ApiResponse } from '../types/index.js';
-import { disbursementLimiter } from '../middlewares/rateLimiter.js';
+import { disbursementLimiter, collectionLimiter } from '../middlewares/rateLimiter.js';
 
 /**
  * Modulo de personal (prestamista).
@@ -39,7 +40,7 @@ async function logStaffAction(
         entityType,
         entityId,
         JSON.stringify(details),
-        (req.headers['x-forwarded-for'] as string) || req.ip || null,
+        (req.ip || req.socket?.remoteAddress || '').slice(0, 45) || null,
         req.headers['user-agent'] || null,
       ]
     );
@@ -71,6 +72,10 @@ staffRouter.get(
 
     const s = staffRes.rows[0];
 
+    // Permisos efectivos (rol + excepciones por usuario). La PWA los usa
+    // para mostrar SOLO los botones que esta persona puede ejecutar.
+    const effective = await getEffectivePermissions(String(req.actor!.staffId));
+
     const response: ApiResponse = {
       success: true,
       data: {
@@ -81,6 +86,7 @@ staffRouter.get(
         phone: s.phone,
         role: s.role,
         status: s.status,
+        permissions: effective.permissions,
         commissionRate: Number(s.commission_rate),
         dailyCashLimit: Number(s.daily_cash_limit),
         branch: s.branch_id
@@ -99,6 +105,7 @@ staffRouter.get(
  */
 staffRouter.get(
   '/portfolio',
+  requirePermission(StaffPermission.STAFF_PORTFOLIO),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const portfolioRes = await query(
       `SELECT public.get_ubii_staff_portfolio($1) as portfolio`,
@@ -120,29 +127,40 @@ staffRouter.get(
  */
 staffRouter.get(
   '/borrowers',
+  requirePermission(StaffPermission.STAFF_PORTFOLIO),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const search = String(req.query.search || '').trim();
-    const params: any[] = [req.actor!.staffId];
-    let filter = '';
+    const isSupervisorOrAdmin = ['supervisor', 'admin'].includes(req.actor!.staffRole || '');
+    const params: any[] = isSupervisorOrAdmin ? [] : [req.actor!.staffId];
+    let filter = isSupervisorOrAdmin
+      ? ''
+      : `AND EXISTS (
+           SELECT 1 FROM public.ubii_loans sl
+            WHERE sl.profile_id = p.id AND sl.staff_id = $1
+         )`;
 
     if (search) {
       params.push(`%${search.toLowerCase()}%`);
-      filter = `AND (LOWER(p.full_name) LIKE $${params.length}
-                 OR LOWER(p.email) LIKE $${params.length}
-                 OR p.cedula_number LIKE $${params.length}
-                 OR p.phone LIKE $${params.length})`;
+      filter += `
+        AND (LOWER(p.full_name) LIKE $${params.length}
+             OR LOWER(p.email) LIKE $${params.length}
+             OR p.cedula_number LIKE $${params.length}
+             OR p.phone LIKE $${params.length})`;
     }
+
+    const loanScopeCond = isSupervisorOrAdmin ? '' : 'l.staff_id = $1 AND ';
+    const instScopeCond = isSupervisorOrAdmin ? '' : 'il.staff_id = $1 AND ';
 
     const res2 = await query(
       `SELECT p.id AS profile_id, p.full_name, p.cedula_type, p.cedula_number,
               p.phone, p.email, p.occupation, p.monthly_income, p.kyc_status,
               cl.tier, cl.total_limit, cl.available_limit, cl.active_loan_amount,
               cl.credit_score, cl.payment_streak, cl.status AS credit_line_status,
-              COUNT(l.id) FILTER (WHERE l.staff_id = $1 AND l.status IN ('active','overdue')) AS open_loans,
-              COALESCE(SUM(l.remaining_amount) FILTER (WHERE l.staff_id = $1 AND l.status IN ('active','overdue')), 0) AS outstanding,
+              COUNT(l.id) FILTER (WHERE ${loanScopeCond}l.status IN ('active','overdue')) AS open_loans,
+              COALESCE(SUM(l.remaining_amount) FILTER (WHERE ${loanScopeCond}l.status IN ('active','overdue')), 0) AS outstanding,
               (SELECT COUNT(*) FROM public.ubii_installments i
                  JOIN public.ubii_loans il ON il.id = i.loan_id
-                WHERE il.staff_id = $1 AND il.profile_id = p.id AND i.status = 'overdue') AS overdue_installments
+                WHERE ${instScopeCond}il.profile_id = p.id AND i.status = 'overdue') AS overdue_installments
          FROM public.ubii_profiles p
          LEFT JOIN public.ubii_credit_lines cl ON cl.profile_id = p.id
          LEFT JOIN public.ubii_loans l ON l.profile_id = p.id
@@ -170,13 +188,28 @@ staffRouter.get(
  */
 staffRouter.get(
   '/borrowers/:profileId',
+  requirePermission(StaffPermission.STAFF_PORTFOLIO),
+  validateUuidParams(['profileId']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const profileId = String(req.params.profileId);
+    const isSupervisorOrAdmin = ['supervisor', 'admin'].includes(req.actor!.staffRole || '');
+
+    if (!isSupervisorOrAdmin) {
+      const scopeRes = await query(
+        `SELECT 1 FROM public.ubii_loans
+          WHERE profile_id = $1 AND staff_id = $2
+          LIMIT 1`,
+        [profileId, req.actor!.staffId]
+      );
+      if (scopeRes.rowCount === 0) {
+        throw new AppError('No tiene permisos para consultar prestatarios fuera de su cartera.', 403);
+      }
+    }
 
     const profileRes = await query(
       `SELECT p.id, p.full_name, p.cedula_type, p.cedula_number, p.phone, p.email,
               p.occupation, p.monthly_income, p.birth_date, p.kyc_status,
-              p.document_photo_url, p.selfie_photo_url, p.created_at,
+              p.created_at,
               cl.tier, cl.total_limit, cl.available_limit, cl.active_loan_amount,
               cl.credit_score, cl.payment_streak, cl.payments_to_next_tier,
               cl.status AS credit_line_status
@@ -190,14 +223,17 @@ staffRouter.get(
       throw new AppError('Prestatario no encontrado.', 404);
     }
 
+    const staffLoanFilter = isSupervisorOrAdmin ? '' : ' AND l.staff_id = $2';
+    const scopeParams = isSupervisorOrAdmin ? [profileId] : [profileId, req.actor!.staffId];
+
     const loansRes = await query(
       `SELECT l.id, l.loan_number, l.amount, l.total_amount, l.remaining_amount,
               l.term_weeks, l.status, l.created_at, l.disbursement_method,
               l.disbursement_channel, l.disbursed_at, l.frappe_loan_id
          FROM public.ubii_loans l
-        WHERE l.profile_id = $1
+        WHERE l.profile_id = $1${staffLoanFilter}
         ORDER BY l.created_at DESC`,
-      [profileId]
+      scopeParams
     );
 
     const installmentsRes = await query(
@@ -205,9 +241,9 @@ staffRouter.get(
               i.due_date, i.amount, i.amount_paid, i.status, i.paid_at
          FROM public.ubii_installments i
          JOIN public.ubii_loans l ON l.id = i.loan_id
-        WHERE l.profile_id = $1
+        WHERE l.profile_id = $1${staffLoanFilter}
         ORDER BY l.created_at DESC, i.installment_number ASC`,
-      [profileId]
+      scopeParams
     );
 
     const paymentsRes = await query(
@@ -216,11 +252,12 @@ staffRouter.get(
               pay.payment_date, pay.status, pay.created_at, pay.field_notes,
               s.full_name AS collected_by_name
          FROM public.ubii_payments pay
+         JOIN public.ubii_loans l ON l.id = pay.loan_id
          LEFT JOIN public.ubii_staff s ON s.id = pay.collected_by
-        WHERE pay.profile_id = $1
+        WHERE pay.profile_id = $1${staffLoanFilter}
         ORDER BY pay.created_at DESC
         LIMIT 100`,
-      [profileId]
+      scopeParams
     );
 
     const response: ApiResponse = {
@@ -243,6 +280,7 @@ staffRouter.get(
  */
 staffRouter.get(
   '/loans',
+  requirePermission(StaffPermission.STAFF_PORTFOLIO),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const status = String(req.query.status || 'all');
 
@@ -263,7 +301,8 @@ staffRouter.get(
               next_i.id AS next_installment_id,
               next_i.installment_number AS next_installment_number,
               next_i.due_date AS next_due_date,
-              next_i.amount AS next_amount,
+              COALESCE(next_i.amount_due, next_i.amount) AS next_amount,
+              next_i.amount AS next_original_amount,
               next_i.status AS next_status,
               (SELECT COUNT(*) FROM public.ubii_installments i
                  JOIN public.ubii_loans il ON il.id = i.loan_id
@@ -271,7 +310,7 @@ staffRouter.get(
          FROM public.ubii_loans l
          JOIN public.ubii_profiles p ON p.id = l.profile_id
          LEFT JOIN LATERAL (
-              SELECT i.id, i.installment_number, i.due_date, i.amount, i.status
+              SELECT i.id, i.installment_number, i.due_date, i.amount, i.amount_due, i.status
                 FROM public.ubii_installments i
                WHERE i.loan_id = l.id AND i.status != 'paid'
                ORDER BY i.installment_number ASC
@@ -299,6 +338,7 @@ staffRouter.get(
  */
 staffRouter.post(
   '/loans/disburse',
+  requirePermission(StaffPermission.LOANS_DISBURSE),
   disbursementLimiter,
   validateBody(['profileId', 'amount', 'termWeeks', 'bankAccountId'], (body) => {
     const amount = Number(body.amount);
@@ -306,11 +346,12 @@ staffRouter.post(
       return 'El monto debe ser un numero mayor a 0.';
     }
     const term = Number(body.termWeeks);
-    if (isNaN(term) || term < 1 || term > 12) {
-      return 'El plazo debe estar entre 1 y 12 semanas.';
+    if (!Number.isInteger(term) || term < 1 || term > 12) {
+      return 'El plazo debe ser un entero entre 1 y 12 semanas.';
     }
     return null;
   }),
+  validateUuidBody(['profileId', 'bankAccountId']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const { profileId, amount, termWeeks, bankAccountId } = req.body;
     const channel = String(req.body.channel || 'pago_movil');
@@ -395,6 +436,8 @@ staffRouter.post(
  */
 staffRouter.post(
   '/collections',
+  collectionLimiter,
+  requirePermission(StaffPermission.STAFF_PORTFOLIO),
   validateBody(['installmentId', 'amount'], (body) => {
     const amount = Number(body.amount);
     if (isNaN(amount) || amount <= 0) {
@@ -402,6 +445,7 @@ staffRouter.post(
     }
     return null;
   }),
+  validateUuidBody(['installmentId']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     // ------------------------------------------------------------------
     // (B3) La cobranza en campo se registra sobre una CUOTA, no sobre un
@@ -416,30 +460,42 @@ staffRouter.post(
     const method = String(req.body.method || 'efectivo_campo');
     const notes = req.body.notes ? String(req.body.notes) : null;
     const reference = req.body.reference ? String(req.body.reference) : null;
+    const rawIdemKey = req.body.idempotencyKey || req.headers['idempotency-key'] || null;
+    const idempotencyKey = rawIdemKey ? String(rawIdemKey).trim() || null : null;
 
-    const rpcRes = await query(
-      `SELECT public.record_ubii_field_collection(
-                $1::uuid, $2::uuid, $3::numeric, $4::varchar, $5::text, $6::varchar
-              ) as result`,
-      [installmentId, req.actor!.staffId, Number(amount), method, notes, reference]
-    );
-
-    const result = rpcRes.rows[0]?.result;
+    let result: any;
+    try {
+      const rpcRes = await query(
+        `SELECT public.record_ubii_field_collection(
+                  $1::uuid, $2::uuid, $3::numeric, $4::varchar, $5::text, $6::varchar, $7::varchar
+                ) as result`,
+        [installmentId, req.actor!.staffId, Number(amount), method, notes, reference, idempotencyKey]
+      );
+      result = rpcRes.rows[0]?.result;
+    } catch (err: any) {
+      const statusCode = err?.code === '42501' ? 403 : 400;
+      throw new AppError(err.message || 'No fue posible registrar la cobranza.', statusCode);
+    }
 
     if (!result || !result.success) {
       throw new AppError(result?.error || 'No fue posible registrar la cobranza.', 400);
     }
 
-    await logStaffAction(req, 'FIELD_COLLECTION', 'ubii_installments', installmentId, {
-      amount: Number(amount),
-      method,
-      notes,
-      paymentId: result.paymentId,
-    });
+    if (!result.idempotent) {
+      await logStaffAction(req, 'FIELD_COLLECTION', 'ubii_installments', installmentId, {
+        amount: Number(amount),
+        method,
+        notes,
+        paymentId: result.paymentId,
+        idempotencyKey,
+      });
+    }
 
     const response: ApiResponse = {
       success: true,
-      message: 'Cobranza registrada y cuota amortizada.',
+      message: result.idempotent
+        ? 'Cobranza ya registrada previamente (idempotente).'
+        : 'Cobranza registrada y cuota amortizada.',
       data: result,
     };
 
@@ -453,10 +509,11 @@ staffRouter.post(
  */
 staffRouter.get(
   '/delinquency',
+  requirePermission(StaffPermission.STAFF_PORTFOLIO),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const res2 = await query(
       `SELECT i.id AS installment_id, i.loan_id, i.installment_number,
-              i.total_installments, i.due_date, i.amount, i.status,
+              i.total_installments, i.due_date, i.amount, i.amount_due, i.status,
               (CURRENT_DATE - i.due_date) AS days_overdue,
               l.loan_number, l.remaining_amount,
               p.id AS profile_id, p.full_name, p.cedula_type, p.cedula_number, p.phone
@@ -464,7 +521,10 @@ staffRouter.get(
          JOIN public.ubii_loans l ON l.id = i.loan_id
          JOIN public.ubii_profiles p ON p.id = l.profile_id
         WHERE l.staff_id = $1
-          AND i.status IN ('overdue','due_soon')
+          AND (
+            i.status IN ('overdue', 'due_soon')
+            OR (i.status = 'pending_review' AND i.due_date < CURRENT_DATE)
+          )
           AND i.due_date <= CURRENT_DATE + INTERVAL '7 days'
         ORDER BY i.due_date ASC
         LIMIT 200`,
@@ -487,6 +547,7 @@ staffRouter.get(
  */
 staffRouter.get(
   '/audit',
+  requirePermission(StaffPermission.STAFF_PORTFOLIO),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const res2 = await query(
       `SELECT ss.id, ss.action, ss.entity_type, ss.entity_id, ss.details,

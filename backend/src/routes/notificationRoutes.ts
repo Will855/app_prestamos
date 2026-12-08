@@ -1,8 +1,9 @@
 import { Router, Request, Response } from 'express';
 import { notificationService } from '../services/notificationService.js';
-import { validateBody, validateParams } from '../middlewares/validateRequest.js';
+import { validateBody, validateParams, validateUuidParams, validateUuidBody } from '../middlewares/validateRequest.js';
 import { asyncHandler } from '../middlewares/errorHandler.js';
 import { requireAuth, requireProfileId } from '../middlewares/auth.js';
+import { complianceLimiter } from '../middlewares/rateLimiter.js';
 import { ApiResponse, NotificationDto } from '../types/index.js';
 
 export const notificationRouter = Router();
@@ -16,6 +17,7 @@ notificationRouter.use(requireAuth);
 notificationRouter.get(
   '/:profileId',
   validateParams(['profileId']),
+  validateUuidParams(['profileId']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const requested = String(req.params.profileId);
     const category = req.query.category ? String(req.query.category) : undefined;
@@ -55,16 +57,60 @@ notificationRouter.get(
  */
 notificationRouter.post(
   '/send',
-  validateBody<NotificationDto>(['profileId', 'title', 'message']),
+  complianceLimiter,
+  validateBody<NotificationDto>(['profileId', 'title', 'message'], (body) => {
+    if (typeof body.title !== 'string' || body.title.trim().length === 0 || body.title.length > 200) {
+      return 'El titulo debe tener entre 1 y 200 caracteres.';
+    }
+    if (typeof body.message !== 'string' || body.message.trim().length === 0 || body.message.length > 2000) {
+      return 'El mensaje debe tener entre 1 y 2000 caracteres.';
+    }
+    if (body.actionUrl !== undefined && body.actionUrl !== null && body.actionUrl !== '') {
+      const url = String(body.actionUrl).trim();
+      const isSafeRelative = url.startsWith('/') && !url.startsWith('//');
+      const isSafeHttp = /^https?:\/\//i.test(url);
+      if ((!isSafeRelative && !isSafeHttp) || url.length > 512) {
+        return 'actionUrl invalida. Solo se permiten rutas internas o URLs http/https.';
+      }
+    }
+    if (body.metadata !== undefined && body.metadata !== null) {
+      if (typeof body.metadata !== 'object' || Array.isArray(body.metadata)) {
+        return 'metadata debe ser un objeto JSON valido.';
+      }
+      if (JSON.stringify(body.metadata).length > 4096) {
+        return 'metadata excede el limite permitido (4096 bytes).';
+      }
+    }
+    return null;
+  }),
+  validateUuidBody(['profileId']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
-    const { title, message, category, type, actionUrl, metadata } = req.body;
+    const { profileId: targetProfileId, title, message, category, type, actionUrl, metadata } = req.body;
 
-    // Una notificacion se emite a nombre del propio actor: no se puede
-    // insertar avisos en la bandeja de otro usuario.
-    const profileId = requireProfileId(req);
+    // Control de emision de notificaciones (NOTIF-02):
+    // Prestatario: solo puede emitir avisos a su propio buzon.
+    // Personal administrativo ('supervisor', 'admin'): puede emitir avisos a cualquier perfil.
+    let recipientProfileId: string;
+    if (req.actor!.role === 'borrower') {
+      recipientProfileId = requireProfileId(req);
+    } else if (req.actor!.role === 'staff') {
+      const staffRole = req.actor!.staffRole;
+      if (['supervisor', 'admin'].includes(staffRole || '')) {
+        recipientProfileId = String(targetProfileId);
+      } else {
+        res.status(403).json({
+          success: false,
+          error: 'No tiene permisos para emitir notificaciones administrativas.',
+        });
+        return;
+      }
+    } else {
+      res.status(403).json({ success: false, error: 'Rol no autorizado.' });
+      return;
+    }
 
     const notif = await notificationService.createNotification({
-      profileId,
+      profileId: recipientProfileId,
       title: String(title),
       message: String(message),
       category,
@@ -90,6 +136,7 @@ notificationRouter.post(
 notificationRouter.patch(
   '/:id/read',
   validateParams(['id']),
+  validateUuidParams(['id']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const id = String(req.params.id);
     const actorProfileId = requireProfileId(req);

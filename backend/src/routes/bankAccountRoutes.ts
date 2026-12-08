@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { bankAccountService } from '../services/bankAccountService.js';
 import { asyncHandler } from '../middlewares/errorHandler.js';
-import { validateBody } from '../middlewares/validateRequest.js';
+import { validateBody, validateUuidParams, validateUuidBody } from '../middlewares/validateRequest.js';
 import { requireAuth, requireProfileId } from '../middlewares/auth.js';
 import { ApiResponse } from '../types/index.js';
 
@@ -15,6 +15,7 @@ bankAccountRouter.use(requireAuth);
  */
 bankAccountRouter.get(
   '/profile/:profileId',
+  validateUuidParams(['profileId']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const requested = String(req.params.profileId);
 
@@ -51,6 +52,7 @@ bankAccountRouter.get(
 bankAccountRouter.post(
   '/',
   validateBody(['profileId', 'bankCode', 'bankName', 'accountType', 'cedulaNumber', 'accountHolderName']),
+  validateUuidBody(['profileId']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     // La cuenta se registra a nombre del actor: no se puede abrir una cuenta
     // de desembolso en el perfil de otra persona.
@@ -79,6 +81,7 @@ bankAccountRouter.post(
  */
 bankAccountRouter.delete(
   '/:id',
+  validateUuidParams(['id']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const id = String(req.params.id);
     const { profileId } = req.query;
@@ -97,11 +100,23 @@ bankAccountRouter.delete(
       return;
     }
 
-    const deleted = await bankAccountService.delete(id, actorProfileId);
-    const response: ApiResponse = {
-      success: deleted,
-      message: deleted ? 'Cuenta eliminada exitosamente' : 'Cuenta no encontrada',
-    };
-    res.json(response);
+    try {
+      const deleted = await bankAccountService.delete(id, actorProfileId);
+      if (!deleted) {
+        res.status(404).json({ success: false, error: 'Cuenta bancaria no encontrada o no pertenece al usuario.' });
+        return;
+      }
+      const response: ApiResponse = {
+        success: true,
+        message: 'Cuenta bancaria eliminada exitosamente',
+      };
+      res.json(response);
+    } catch (err: any) {
+      if (err.message && err.message.includes('crédito activo')) {
+        res.status(409).json({ success: false, error: err.message });
+        return;
+      }
+      throw err;
+    }
   })
 );

@@ -17,11 +17,11 @@ async function runConcurrencyStress() {
   const u1 = (await pool.query("SELECT id FROM public.ubii_profiles WHERE cedula_number = '28123456'")).rows[0];
   const u2 = (await pool.query("SELECT id FROM public.ubii_profiles WHERE cedula_number = '29543210'")).rows[0];
 
-  // Set initial known balances
+  // Set initial known wallet balances
   const initialBalance1 = 100.00;
   const initialBalance2 = 50.00;
-  await pool.query("UPDATE public.ubii_credit_lines SET available_limit = $1, total_limit = 150.00, tier = 'plata' WHERE profile_id = $2", [initialBalance1, u1.id]);
-  await pool.query("UPDATE public.ubii_credit_lines SET available_limit = $1, total_limit = 150.00, tier = 'plata' WHERE profile_id = $2", [initialBalance2, u2.id]);
+  await pool.query("UPDATE public.ubii_credit_lines SET wallet_balance = $1, total_limit = 150.00, tier = 'plata' WHERE profile_id = $2", [initialBalance1, u1.id]);
+  await pool.query("UPDATE public.ubii_credit_lines SET wallet_balance = $1, total_limit = 150.00, tier = 'plata' WHERE profile_id = $2", [initialBalance2, u2.id]);
 
   console.log(`Estado Inicial: User1 = $${initialBalance1}, User2 = $${initialBalance2}`);
   console.log(`Lanzando 10 transferencias concurrentes cruzadas (User1 <-> User2)...`);
@@ -66,8 +66,8 @@ async function runConcurrencyStress() {
   console.log(`\nResultados: ${successCount} exitosas, ${failCount} fallidas`);
 
   // Verificar la conservación de la masa monetaria total
-  const finalU1 = Number((await pool.query("SELECT available_limit FROM public.ubii_credit_lines WHERE profile_id = $1", [u1.id])).rows[0].available_limit);
-  const finalU2 = Number((await pool.query("SELECT available_limit FROM public.ubii_credit_lines WHERE profile_id = $1", [u2.id])).rows[0].available_limit);
+  const finalU1 = Number((await pool.query("SELECT wallet_balance FROM public.ubii_credit_lines WHERE profile_id = $1", [u1.id])).rows[0].wallet_balance);
+  const finalU2 = Number((await pool.query("SELECT wallet_balance FROM public.ubii_credit_lines WHERE profile_id = $1", [u2.id])).rows[0].wallet_balance);
 
   const initialTotal = initialBalance1 + initialBalance2;
   const finalTotal = finalU1 + finalU2;

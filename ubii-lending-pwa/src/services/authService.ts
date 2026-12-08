@@ -1,6 +1,9 @@
 import { supabase } from './supabaseClient';
 import { apiService } from './apiService';
+import { resolveBackendUrl } from './config';
 import { UserCreditProfile, ActiveLoan, Transaction } from '../types';
+
+const BACKEND_URL = resolveBackendUrl();
 
 export interface RegisterPayload {
   cedulaType: 'V' | 'E';
@@ -15,6 +18,7 @@ export interface RegisterPayload {
   birthDate?: string;
   deviceFingerprint?: string;
   ipAddress?: string;
+  termsAccepted?: boolean;
 }
 
 export interface UserDashboardData {
@@ -39,34 +43,33 @@ export const authService = {
   },
 
   /**
-   * Send 6-digit OTP to user's phone or email
+   * Send 6-digit OTP to user's phone or email via authorized backend endpoint
    */
   async sendOtp(identifier: string): Promise<{ success: boolean; code?: string; expiresInSeconds: number; message?: string }> {
     const cleanId = identifier.trim().replace(/[\s-]/g, '');
-    
+
     // Strict Venezuelan mobile carrier validation: 0412, 0414, 0424, 0416, 0426 (11 digits)
     const vzlaPhoneRegex = /^(0412|0414|0424|0416|0426)\d{7}$/;
     if (!cleanId.includes('@') && !vzlaPhoneRegex.test(cleanId)) {
       throw new Error('Número telefónico inválido. Debe ser una línea móvil venezolana válida (0412, 0414, 0424, 0416 o 0426).');
     }
 
-    const { data, error } = await supabase.rpc('send_ubii_otp', {
-      p_identifier: cleanId,
+    const res = await fetch(`${BACKEND_URL}/auth/send-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: cleanId }),
     });
 
-    if (error) {
-      throw new Error(error.message);
-    }
-
-    if (data && data.success === false) {
-      throw new Error(data.message || data.error || 'No se pudo despachar el código OTP.');
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data?.success === false) {
+      throw new Error(data?.error || data?.message || 'No se pudo despachar el código OTP.');
     }
 
     return data;
   },
 
   /**
-   * Verify 6-digit OTP code with anti-bruteforce protection
+   * Verify 6-digit OTP code with anti-bruteforce protection via backend
    */
   async verifyOtp(identifier: string, code: string): Promise<{ success: boolean; verified: boolean; message?: string }> {
     const cleanId = identifier.trim().replace(/[\s-]/g, '');
@@ -76,17 +79,15 @@ export const authService = {
       throw new Error('El código OTP debe ser de 6 dígitos numéricos.');
     }
 
-    const { data, error } = await supabase.rpc('verify_ubii_otp', {
-      p_identifier: cleanId,
-      p_code: cleanCode,
+    const res = await fetch(`${BACKEND_URL}/auth/verify-otp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: cleanId, code: cleanCode }),
     });
 
-    if (error) {
-      throw new Error(error.message);
-    }
-
-    if (data && (data.success === false || data.verified === false)) {
-      throw new Error(data.error || data.message || 'Código de seguridad incorrecto.');
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data?.success === false || data?.verified === false) {
+      throw new Error(data?.error || data?.message || 'Código de seguridad incorrecto.');
     }
 
     return data;
@@ -172,91 +173,64 @@ export const authService = {
    */
 
   /**
-   * Register a new user in Supabase Auth & create their Ubii profile with Tier 1 credit line
+   * Register a new user via authorized backend route & hydrate local Supabase session
    */
   async register(payload: RegisterPayload): Promise<{ profile: any; creditLine: any }> {
     const cleanEmail = payload.email.trim().toLowerCase();
     const cleanCedulaNum = payload.cedulaNumber.replace(/\D/g, '');
     const cleanPhone = payload.phone.replace(/[\s-]/g, '');
 
-    // 1. Sign up with Supabase GoTrue Auth
-    const { data: authData, error: authError } = await supabase.auth.signUp({
-      email: cleanEmail,
-      password: payload.password,
-      options: {
-        data: {
-          full_name: `${payload.firstName} ${payload.lastName}`.trim(),
-          phone: cleanPhone,
-          cedula: `${payload.cedulaType}-${cleanCedulaNum}`,
-        },
-      },
+    const res = await fetch(`${BACKEND_URL}/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...payload,
+        cedulaNumber: cleanCedulaNum,
+        phone: cleanPhone,
+        email: cleanEmail,
+      }),
     });
 
-    if (authError) {
-      if (authError.message.includes('already registered')) {
-        throw new Error('El correo electrónico ya se encuentra registrado.');
-      }
-      throw new Error(authError.message);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data?.success === false) {
+      throw new Error(data?.error || data?.message || 'Error al registrar la cuenta.');
     }
 
-    const authUserId = authData.user?.id;
-    if (!authUserId) {
-      throw new Error('No se pudo generar la cuenta de autenticación.');
+    const session = data.session || data.data?.session;
+    if (session?.access_token && session?.refresh_token) {
+      await supabase.auth.setSession({
+        access_token: session.access_token,
+        refresh_token: session.refresh_token,
+      });
     }
 
-    // 2. Call PostgreSQL RPC to create Profile & Credit Line atomically
-    const { data: rpcData, error: rpcError } = await supabase.rpc('register_ubii_user', {
-      p_auth_user_id: authUserId,
-      p_cedula_type: payload.cedulaType,
-      p_cedula_number: cleanCedulaNum,
-      p_first_name: payload.firstName.trim(),
-      p_last_name: payload.lastName.trim(),
-      p_phone: cleanPhone,
-      p_email: cleanEmail,
-      p_occupation: payload.occupation || 'Independiente',
-      p_monthly_income: payload.monthlyIncome || 250.0,
-      p_birth_date: payload.birthDate || null,
-      p_device_fingerprint: payload.deviceFingerprint || null,
-      p_ip_address: payload.ipAddress || null,
-    });
-
-    if (rpcError) {
-      throw new Error(rpcError.message);
-    }
-
-    return rpcData;
+    return data.data || data;
   },
 
   /**
-   * Log in using Cédula, Phone or Email + Password
+   * Log in using Cédula, Phone or Email + Password via backend lookup (no email enumeration)
    */
   async login(identifier: string, password: string) {
     const cleanId = identifier.trim();
-    let emailToUse = cleanId;
 
-    // If identifier doesn't look like an email, lookup email by cedula or phone via RPC
-    if (!cleanId.includes('@')) {
-      const { data: lookupData, error: lookupError } = await supabase.rpc('lookup_ubii_login_email', {
-        p_identifier: cleanId,
-      });
+    const res = await fetch(`${BACKEND_URL}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: cleanId, password }),
+    });
 
-      if (lookupError || !lookupData || lookupData.length === 0) {
-        throw new Error(`No se encontró cuenta asociada a la cédula o teléfono "${cleanId}".`);
-      }
-
-      emailToUse = lookupData[0].email;
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok || payload?.success === false || !payload?.data?.session?.access_token) {
+      throw new Error(payload?.error || 'Contraseña incorrecta o usuario no encontrado.');
     }
 
-    // Authenticate with GoTrue
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email: emailToUse,
-      password,
+    const session = payload.data.session;
+    const { data, error } = await supabase.auth.setSession({
+      access_token: session.access_token,
+      refresh_token: session.refresh_token,
     });
 
     if (error) {
-      if (error.message.includes('Invalid login credentials')) {
-        throw new Error('Contraseña incorrecta o usuario no encontrado.');
-      }
       throw new Error(error.message);
     }
 

@@ -3,8 +3,14 @@ import { frappeService } from '../services/frappeService.js';
 import { asyncHandler } from '../middlewares/errorHandler.js';
 import { validateBody } from '../middlewares/validateRequest.js';
 import { ApiResponse } from '../types/index.js';
+import { requirePermission } from '../middlewares/auth.js';
+import { StaffPermission } from '../services/permissionService.js';
+import { complianceLimiter } from '../middlewares/rateLimiter.js';
 
 export const frappeRouter = Router();
+
+frappeRouter.use(requirePermission(StaffPermission.FRAPPE_SYNC));
+frappeRouter.use(complianceLimiter);
 
 /**
  * GET /api/frappe/status

@@ -1,7 +1,8 @@
 import { Router, Request, Response } from 'express';
 import { gamificationService } from '../services/gamificationService.js';
 import { asyncHandler } from '../middlewares/errorHandler.js';
-import { requireStaff } from '../middlewares/auth.js';
+import { requirePermission } from '../middlewares/auth.js';
+import { StaffPermission } from '../services/permissionService.js';
 import { complianceLimiter, publicLimiter } from '../middlewares/rateLimiter.js';
 
 export const gamificationRouter = Router();
@@ -21,11 +22,12 @@ gamificationRouter.get(
 
 /**
  * PUT /api/gamification/rules
- * Actualizar reglas de gamificación (exclusivo de personal autorizado)
+ * Actualizar reglas de gamificación (exclusivo de personal con el permiso
+ * `gamification.manage`: por defecto admin, supervisor y analyst).
  */
 gamificationRouter.put(
   '/rules',
-  requireStaff,
+  requirePermission(StaffPermission.GAMIFICATION_MANAGE),
   complianceLimiter,
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const updatedBy = req.actor?.authUserId;

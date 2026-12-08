@@ -6,22 +6,61 @@ import { PendingKycItem } from '../types/index.js';
 import { AppError } from '../middlewares/errorHandler.js';
 
 const STORAGE_REF_PREFIX = 'storage://kyc-documents/';
+const LEGACY_BUCKET_PREFIX = 'kyc-documents/';
 
+/**
+ * Devuelve una URL utilizable por la mesa de control para ver el recaudo KYC.
+ *
+ * Acepta las tres formas que conviven en la base de datos:
+ *   - `storage://kyc-documents/<authUserId>/<archivo>` (formato actual de la PWA)
+ *   - `kyc-documents/<authUserId>/<archivo>` (formato heredado)
+ *   - data URL base64 o URL http(s) (se devuelven tal cual)
+ */
 async function resolveKycPhotoUrl(rawUrl?: string): Promise<string | undefined> {
-  if (!rawUrl || !rawUrl.startsWith(STORAGE_REF_PREFIX) || !supabaseAdmin) {
+  if (!rawUrl) return undefined;
+  if (rawUrl.startsWith('data:image/') || rawUrl.startsWith('http://') || rawUrl.startsWith('https://')) {
     return rawUrl;
   }
 
-  const objectPath = rawUrl.slice(STORAGE_REF_PREFIX.length);
-  const { data, error } = await supabaseAdmin.storage
-    .from('kyc-documents')
-    .createSignedUrl(objectPath, 60);
-
-  if (error || !data?.signedUrl) {
-    console.warn(`[KYC Storage] No se pudo firmar URL para ${objectPath}:`, error?.message);
+  let objectPath: string;
+  if (rawUrl.startsWith(STORAGE_REF_PREFIX)) {
+    objectPath = rawUrl.slice(STORAGE_REF_PREFIX.length);
+  } else if (rawUrl.startsWith(LEGACY_BUCKET_PREFIX)) {
+    objectPath = rawUrl.slice(LEGACY_BUCKET_PREFIX.length);
+  } else {
     return rawUrl;
   }
-  return data.signedUrl;
+
+  if (!supabaseAdmin) {
+    console.warn('[KYC Storage] SUPABASE_SERVICE_ROLE_KEY no configurada: no se puede firmar la URL del recaudo.');
+    return rawUrl;
+  }
+
+  try {
+    const { data, error } = await supabaseAdmin.storage
+      .from('kyc-documents')
+      .createSignedUrl(objectPath, 60);
+
+    if (error || !data?.signedUrl) {
+      console.warn(`[KYC Storage] No se pudo firmar URL para ${objectPath}:`, error?.message);
+      return rawUrl;
+    }
+    return data.signedUrl;
+  } catch (err: any) {
+    console.warn('[KYC Storage] Error generando la URL firmada del recaudo KYC:', err.message);
+    return rawUrl;
+  }
+}
+
+async function assertNotSelfKycReview(profileId: string, reviewerId?: string): Promise<void> {
+  if (!reviewerId) return;
+  const ownerRes = await query(
+    `SELECT auth_user_id FROM public.ubii_profiles WHERE id = $1 LIMIT 1`,
+    [profileId]
+  );
+  if (ownerRes.rowCount && ownerRes.rows[0].auth_user_id === reviewerId) {
+    throw new AppError('Segregacion de funciones: un operador no puede revisar su propio perfil KYC.', 403);
+  }
 }
 
 export const kycService = {
@@ -44,8 +83,8 @@ export const kycService = {
         p.monthly_income,
         p.birth_date,
         k.status as kyc_status,
-        COALESCE(k.document_photo_url, p.document_photo_url, 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=600&q=80') as document_photo_url,
-        COALESCE(k.selfie_photo_url, p.selfie_photo_url, 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=600&q=80') as selfie_photo_url,
+        COALESCE(k.document_photo_url, p.document_photo_url) as document_photo_url,
+        COALESCE(k.selfie_photo_url, p.selfie_photo_url) as selfie_photo_url,
         COALESCE(k.submitted_at, p.created_at) as submitted_at,
         cl.total_limit,
         cl.tier
@@ -58,7 +97,6 @@ export const kycService = {
 
     const result = await query(sql);
     const rows = result.rows as PendingKycItem[];
-
     return Promise.all(
       rows.map(async (row) => ({
         ...row,
@@ -83,12 +121,28 @@ export const kycService = {
       throw new AppError('profileId es requerido para aprobar la verificación KYC.', 400);
     }
 
+    await assertNotSelfKycReview(profileId, reviewerId);
+
     // 1. Invocar RPC PostgreSQL para aprobación atómica, registro del reviewer y activación de línea
-    const rpcRes = await query(
-      `SELECT public.approve_ubii_kyc($1, $2, $3, $4) as result`,
-      [profileId, notes, reviewerId || null, riskScore || 10]
-    );
-    const rpcResult = rpcRes.rows[0]?.result;
+    let rpcResult: any;
+    try {
+      const rpcRes = await query(
+        `SELECT public.approve_ubii_kyc($1, $2, $3, $4) as result`,
+        [profileId, notes, reviewerId || null, riskScore || 10]
+      );
+      rpcResult = rpcRes.rows[0]?.result;
+    } catch (err: any) {
+      throw new AppError(err.message || 'No se pudo aprobar la verificación KYC.', err?.code === '42501' ? 403 : 400);
+    }
+
+    // Reintento concurrente o replay: la RPC ya devolvio el resultado idempotente
+    // sin mutar la BD; no se deben reenviar correos, notificaciones ni llamadas a Frappe.
+    if (rpcResult?.idempotent) {
+      return {
+        rpcResult,
+        profile: null,
+      };
+    }
 
     // 1.b Registrar metadata de no-repudio (Ley de Mensajes de Datos y Firmas Electrónicas)
     if (ipAddress || userAgent) {
@@ -167,12 +221,27 @@ export const kycService = {
       throw new AppError('profileId es requerido para rechazar la verificación KYC.', 400);
     }
 
+    await assertNotSelfKycReview(profileId, reviewerId);
+
     // 1. Invocar RPC PostgreSQL para rechazo con trazabilidad del revisor
-    const rpcRes = await query(
-      `SELECT public.reject_ubii_kyc($1, $2, $3) as result`,
-      [profileId, reason, reviewerId || null]
-    );
-    const rpcResult = rpcRes.rows[0]?.result;
+    let rpcResult: any;
+    try {
+      const rpcRes = await query(
+        `SELECT public.reject_ubii_kyc($1, $2, $3) as result`,
+        [profileId, reason, reviewerId || null]
+      );
+      rpcResult = rpcRes.rows[0]?.result;
+    } catch (err: any) {
+      const statusCode = err?.code === '42501' ? 403 : err?.code === '22023' ? 409 : 400;
+      throw new AppError(err.message || 'No se pudo rechazar la verificación KYC.', statusCode);
+    }
+
+    if (rpcResult?.idempotent) {
+      return {
+        rpcResult,
+        profile: null,
+      };
+    }
 
     // 1.b Actualizar auditoría con IP y User Agent
     if (ipAddress || userAgent) {

@@ -78,7 +78,7 @@ services:
       GOTRUE_JWT_ADMIN_ROLES: service_role
       GOTRUE_JWT_ISSUER: ${SUPABASE_PUBLIC_URL}/auth/v1
       GOTRUE_JWT_VALIDMETHODS: HS256,RS256,ES256
-      GOTRUE_DISABLE_SIGNUP: "false"
+      GOTRUE_DISABLE_SIGNUP: "true"
       GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
       GOTRUE_MAILER_AUTOCONFIRM: "true"
       GOTRUE_SITE_URL: ${APP_PUBLIC_URL}
@@ -200,6 +200,8 @@ services:
     environment:
       NODE_ENV: production
       PORT: "4000"
+      TRUST_PROXY_HOPS: "1"
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL}
       DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/postgres
       SUPABASE_URL: http://gotrue:9999
       SUPABASE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL}

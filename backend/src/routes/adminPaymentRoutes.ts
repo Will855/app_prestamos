@@ -1,15 +1,16 @@
 import { Router, Request, Response } from 'express';
 import { paymentService } from '../services/paymentService.js';
-import { validateBody } from '../middlewares/validateRequest.js';
+import { validateBody, validateUuidBody } from '../middlewares/validateRequest.js';
 import { asyncHandler } from '../middlewares/errorHandler.js';
-import { requireStaff } from '../middlewares/auth.js';
+import { requirePermission } from '../middlewares/auth.js';
+import { StaffPermission } from '../services/permissionService.js';
 import { ApiResponse, PendingPaymentItem, ApprovePaymentDto, RejectPaymentDto } from '../types/index.js';
 import { complianceLimiter } from '../middlewares/rateLimiter.js';
 
 export const adminPaymentRouter = Router();
 
-// La conciliacion bancaria es exclusiva del personal autorizado.
-adminPaymentRouter.use(requireStaff);
+// La conciliacion bancaria se abre por PERMISOS (`payments.*`), igual que
+// la mesa KYC. El colector de cobranza no tiene ninguno de ellos.
 
 /**
  * GET /api/admin/payments/pending
@@ -17,6 +18,7 @@ adminPaymentRouter.use(requireStaff);
  */
 adminPaymentRouter.get(
   '/pending',
+  requirePermission(StaffPermission.PAYMENTS_PENDING_READ),
   asyncHandler(async (_req: Request, res: Response): Promise<void> => {
     const list: PendingPaymentItem[] = await paymentService.getPendingPaymentsList();
 
@@ -37,20 +39,22 @@ adminPaymentRouter.get(
 adminPaymentRouter.post(
   '/approve',
   complianceLimiter,
+  requirePermission(StaffPermission.PAYMENTS_APPROVE),
   validateBody<ApprovePaymentDto>([], (body) => {
     if (!body.paymentId && (!body.loanId || !body.installmentId)) {
       return 'Debe proveer paymentId o (loanId e installmentId).';
     }
     return null;
   }),
+  validateUuidBody(['paymentId', 'loanId', 'installmentId']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
-    const ipAddress = (req.headers['x-forwarded-for'] as string) || req.ip || req.socket.remoteAddress;
+    const ipAddress = (req.ip || req.socket.remoteAddress || '').slice(0, 45) || undefined;
     const userAgent = req.headers['user-agent'] || 'Ubii Admin Back-Office';
 
     const result = await paymentService.approvePayment({
       ...req.body,
       // El revisor es el personal autenticado: atribuir la conciliacion a
-      // un id所做的 del body permitiria falsear la auditoria.
+      // un id del body permitiria falsear la auditoria.
       reviewerId: req.actor!.authUserId,
       ipAddress,
       userAgent,
@@ -74,9 +78,11 @@ adminPaymentRouter.post(
 adminPaymentRouter.post(
   '/reject',
   complianceLimiter,
+  requirePermission(StaffPermission.PAYMENTS_REJECT),
   validateBody<RejectPaymentDto>(['paymentId']),
+  validateUuidBody(['paymentId']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
-    const ipAddress = (req.headers['x-forwarded-for'] as string) || req.ip || req.socket.remoteAddress;
+    const ipAddress = (req.ip || req.socket.remoteAddress || '').slice(0, 45) || undefined;
     const userAgent = req.headers['user-agent'] || 'Ubii Admin Back-Office';
 
     const result = await paymentService.rejectPayment({
