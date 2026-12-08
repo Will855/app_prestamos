@@ -1,7 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { loanService } from '../services/loanService.js';
-import { requireAuth, requireProfileId } from '../middlewares/auth.js';
-import { validateBody } from '../middlewares/validateRequest.js';
+import { requireAuth, requireProfileId, requireStaffRole } from '../middlewares/auth.js';
+import { validateBody, validateUuidParams, validateUuidBody } from '../middlewares/validateRequest.js';
 import { asyncHandler, AppError } from '../middlewares/errorHandler.js';
 import { ApiResponse, CreateLoanDto } from '../types/index.js';
 import { query } from '../config/db.js';
@@ -34,8 +34,8 @@ loanRouter.post(
       return 'El monto debe ser un numero mayor a 0.';
     }
     const term = Number(body.termWeeks);
-    if (isNaN(term) || term < 1 || term > 52) {
-      return 'El plazo debe estar entre 1 y 52 semanas.';
+    if (!Number.isInteger(term) || term < 1 || term > 52) {
+      return 'El plazo debe ser un entero entre 1 y 52 semanas.';
     }
     return null;
   }),
@@ -70,7 +70,20 @@ loanRouter.post(
 loanRouter.post(
   '/request',
   loanRequestLimiter,
-  validateBody<CreateLoanDto>(['profileId', 'amount']),
+  validateBody<CreateLoanDto>(['amount'], (body) => {
+    const amount = Number(body.amount);
+    if (isNaN(amount) || amount <= 0) {
+      return 'El monto debe ser un numero mayor a 0.';
+    }
+    if (body.termWeeks !== undefined && body.termWeeks !== null) {
+      const term = Number(body.termWeeks);
+      if (!Number.isInteger(term) || term < 1 || term > 52) {
+        return 'El plazo debe ser un entero entre 1 y 52 semanas.';
+      }
+    }
+    return null;
+  }),
+  validateUuidBody(['bankAccountId']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     // El profileId se deriva del token: se ignora el que venga en el body.
     const profileId = requireProfileId(req);
@@ -94,16 +107,40 @@ loanRouter.post(
  */
 loanRouter.get(
   '/profile/:profileId',
+  validateUuidParams(['profileId']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const requested = String(req.params.profileId);
     const actorProfileId = req.actor!.profileId;
 
-    // Un prestatario solo puede consultar su propia cartera.
-    if (req.actor!.role === 'borrower' && requested !== actorProfileId) {
-      res.status(403).json({
-        success: false,
-        error: 'No tiene permisos para consultar la cartera de otro usuario.',
-      });
+    // Control de acceso y frontera de cartera (LOAN-05):
+    // Prestatario: solo consulta su propio perfil.
+    // Personal operativo: 'supervisor' y 'admin' pueden consultar cualquier perfil;
+    // 'collector' y 'analyst' solo perfiles que tengan creditos asignados a su cartera.
+    if (req.actor!.role === 'borrower') {
+      if (requested !== actorProfileId) {
+        res.status(403).json({
+          success: false,
+          error: 'No tiene permisos para consultar la cartera de otro usuario.',
+        });
+        return;
+      }
+    } else if (req.actor!.role === 'staff') {
+      const staffRole = req.actor!.staffRole;
+      if (!['supervisor', 'admin'].includes(staffRole || '')) {
+        const scopeRes = await query(
+          `SELECT 1 FROM public.ubii_loans WHERE profile_id = $1 AND staff_id = $2 LIMIT 1`,
+          [requested, req.actor!.staffId]
+        );
+        if (scopeRes.rowCount === 0) {
+          res.status(403).json({
+            success: false,
+            error: 'No tiene permisos para consultar la cartera de un prestatario fuera de su asignación.',
+          });
+          return;
+        }
+      }
+    } else {
+      res.status(403).json({ success: false, error: 'Rol no autorizado para consultar cartera.' });
       return;
     }
 
@@ -125,9 +162,38 @@ loanRouter.get(
  */
 loanRouter.get(
   '/:id',
+  validateUuidParams(['id']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const id = String(req.params.id);
     const loan = await loanService.getLoanById(id);
+
+    if (req.actor!.role === 'borrower') {
+      if (loan.profileId !== req.actor!.profileId) {
+        res.status(403).json({
+          success: false,
+          error: 'No tiene permisos para consultar los detalles de este credito.',
+        });
+        return;
+      }
+    } else if (req.actor!.role === 'staff') {
+      const staffRole = req.actor!.staffRole;
+      if (!['supervisor', 'admin'].includes(staffRole || '')) {
+        const loanStaffRes = await query(
+          `SELECT 1 FROM public.ubii_loans WHERE id = $1 AND staff_id = $2 LIMIT 1`,
+          [id, req.actor!.staffId]
+        );
+        if (loanStaffRes.rowCount === 0) {
+          res.status(403).json({
+            success: false,
+            error: 'No tiene permisos para consultar un credito fuera de su cartera asignada.',
+          });
+          return;
+        }
+      }
+    } else {
+      res.status(403).json({ success: false, error: 'Rol no autorizado para consultar detalles de credito.' });
+      return;
+    }
 
     const response: ApiResponse = {
       success: true,
@@ -140,12 +206,30 @@ loanRouter.get(
 
 /**
  * POST /api/loans/:id/sync-frappe
- * Forzar sincronización de un préstamo existente con Frappe Lending
+ * Forzar sincronización de un préstamo existente con Frappe Lending (solo personal operativo)
  */
 loanRouter.post(
   '/:id/sync-frappe',
+  requireStaffRole('analyst', 'supervisor', 'admin'),
+  validateUuidParams(['id']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const id = String(req.params.id);
+    const staffRole = req.actor!.staffRole;
+
+    if (staffRole === 'analyst') {
+      const loanStaffRes = await query(
+        `SELECT 1 FROM public.ubii_loans WHERE id = $1 AND staff_id = $2 LIMIT 1`,
+        [id, req.actor!.staffId]
+      );
+      if (loanStaffRes.rowCount === 0) {
+        res.status(403).json({
+          success: false,
+          error: 'No tiene permisos para sincronizar un crédito fuera de su cartera asignada.',
+        });
+        return;
+      }
+    }
+
     const result = await loanService.syncExistingLoan(id);
 
     const response: ApiResponse = {

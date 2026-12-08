@@ -215,9 +215,16 @@ REMOTE
     # Uso: ./deploy.sh seed-staff <email> <nombre> <cedula> [rol] [branch_code]
     email="${1:?email}"; nombre="${2:?nombre}"; cedula="${3:?cedula}"
     rol="${4:-analyst}"; branch="${5:-}"
+    # Roles validos: el CHECK de ubii_staff los admite todos.
+    case "$rol" in
+      analyst|supervisor|collector|kyc_officer|admin) ;;
+      *) echo "ERROR: rol desconocido: $rol" >&2
+         echo "   Use: analyst, supervisor, collector, kyc_officer, admin" >&2
+         exit 1 ;;
+    esac
     echo ">> Creando prestamista: $email ($rol)"
 
-    # El usuario debe existir en Supabase Auth con esa contraseña.
+    # El usuario debe existir en Supabase Auth con email confirmado y NO debe estar pre-vinculado a un prestatario.
     ssh_vm "cd ~/ubii && docker compose exec -T postgres bash -s" <<REMOTE
 set -uo pipefail
 export PGPASSWORD="\${POSTGRES_PASSWORD:-}"
@@ -225,17 +232,32 @@ export PGHOST=localhost PGPORT=5432 PGDATABASE=postgres
 for u in supabase_admin postgres; do
     psql -U "\$u" -c 'SELECT 1' >/dev/null 2>&1 && { export PGUSER="\$u"; break; }
 done
-psql -U "\$PGUSER" -d postgres -v ON_ERROR_STOP=1 <<SQL
-\\set ON_ERROR_STOP on
+psql -U "\$PGUSER" -d postgres -v ON_ERROR_STOP=1 \
+  -v staff_email="$email" -v staff_name="$nombre" -v staff_cedula="$cedula" \
+  -v staff_role="$rol" -v staff_branch="$branch" <<'SQL'
+\set ON_ERROR_STOP on
+DO $$
+DECLARE
+  v_user_id UUID;
+BEGIN
+  SELECT id INTO v_user_id FROM auth.users WHERE LOWER(email) = LOWER(:'staff_email') LIMIT 1;
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'El usuario % no existe en auth.users.', :'staff_email';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.ubii_profiles WHERE auth_user_id = v_user_id) THEN
+    RAISE EXCEPTION 'Conflicto: la cuenta % ya pertenece a un perfil de prestatario.', :'staff_email';
+  END IF;
+END $$;
+
 INSERT INTO public.ubii_branches (code, name, region)
 VALUES ('PRIN', 'Principal', 'Caracas')
 ON CONFLICT (code) DO NOTHING;
 
 INSERT INTO public.ubii_staff (auth_user_id, email, full_name, cedula_type, cedula_number, role, branch_id, status)
-SELECT u.id, u.email, '$nombre', substr('$cedula', 1, 1), regexp_replace('$cedula', '[^0-9]', '', 'g'),
-       '$rol', (SELECT id FROM public.ubii_branches WHERE code = '$branch'), 'active'
+SELECT u.id, u.email, :'staff_name', UPPER(substr(:'staff_cedula', 1, 1)), regexp_replace(:'staff_cedula', '[^0-9]', '', 'g'),
+       :'staff_role', (SELECT id FROM public.ubii_branches WHERE code = :'staff_branch'), 'active'
 FROM auth.users u
-WHERE u.email = '$email'
+WHERE LOWER(u.email) = LOWER(:'staff_email')
 ON CONFLICT (email) DO UPDATE SET full_name = EXCLUDED.full_name, role = EXCLUDED.role;
 SQL
 REMOTE

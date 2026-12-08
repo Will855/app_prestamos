@@ -165,19 +165,28 @@ export const frappeService = {
         applicantId = checkCust.data.data[0].name;
       }
 
-      // 2. Check if a Loan already exists for this application description
-      const checkLoan = await client.get('/api/resource/Loan', {
+      // 2. Check if a Loan Application / Loan already exists specifically for this Ubii loanNumber
+      const checkApp = await client.get('/api/resource/Loan Application', {
         params: {
           filters: JSON.stringify([
             ['applicant', '=', applicantId],
-            ['loan_product', '=', loanProduct],
+            ['description', 'like', `%${loan.loanNumber}%`],
           ]),
           limit_page_length: 1,
         },
       });
 
-      if (checkLoan.data?.data && checkLoan.data.data.length > 0) {
-        return { success: true, loanId: checkLoan.data.data[0].name, synced: true };
+      const existingAppName = checkApp.data?.data?.[0]?.name;
+      if (existingAppName) {
+        const checkExistingLoan = await client.get('/api/resource/Loan', {
+          params: {
+            filters: JSON.stringify([['loan_application', '=', existingAppName]]),
+            limit_page_length: 1,
+          },
+        });
+        if (checkExistingLoan.data?.data && checkExistingLoan.data.data.length > 0) {
+          return { success: true, loanId: checkExistingLoan.data.data[0].name, synced: true };
+        }
       }
 
       // 3. Create Loan Application in Frappe Lending

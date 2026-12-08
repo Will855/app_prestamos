@@ -6,9 +6,13 @@ import { pool } from './config/db.js';
 import { requestLogger } from './middlewares/requestLogger.js';
 import { errorHandler } from './middlewares/errorHandler.js';
 import { requireAuth, requireStaff } from './middlewares/auth.js';
-import { globalLimiter, publicLimiter } from './middlewares/rateLimiter.js';
+import { globalLimiter, publicLimiter, authLimiter } from './middlewares/rateLimiter.js';
+import { authRouter } from './routes/authRoutes.js';
 import { adminKycRouter } from './routes/adminKycRoutes.js';
 import { adminPaymentRouter } from './routes/adminPaymentRoutes.js';
+import { adminJobsRouter } from './routes/adminJobsRoutes.js';
+import './jobs/scheduledJobs.js';
+import { startJobs, stopJobs } from './jobs/jobRunner.js';
 import { binanceRouter, binanceWebhookRouter } from './routes/binanceRoutes.js';
 import { bcvRouter } from './routes/bcvRoutes.js';
 import { notificationRouter } from './routes/notificationRoutes.js';
@@ -19,6 +23,7 @@ import { paymentRouter } from './routes/paymentRoutes.js';
 import { loanRouter } from './routes/loanRoutes.js';
 import { bankAccountRouter } from './routes/bankAccountRoutes.js';
 import { staffRouter } from './routes/staffRoutes.js';
+import { adminStaffRouter } from './routes/adminStaffRoutes.js';
 import { ApiResponse } from './types/index.js';
 
 const app = express();
@@ -156,10 +161,18 @@ app.use('/api', globalLimiter);
 //   - Auth     : requiere un access token valido de Supabase (prestatario).
 //   - Staff    : requiere un access token valido de personal (prestamista).
 app.use('/api/bcv', publicLimiter, bcvRouter);
+app.use('/api/auth', authLimiter, authRouter);
 app.use('/api/binance/webhook', publicLimiter, binanceWebhookRouter);
 app.use('/api/binance', requireAuth, binanceRouter);
 app.use('/api/admin/kyc', requireStaff, adminKycRouter);
 app.use('/api/admin/payments', requireStaff, adminPaymentRouter);
+// La mesa de control del personal: alta de miembros de mesa (por ejemplo
+// oficiales de KYC) y permisos granulares por persona.
+app.use('/api/admin/staff', requireStaff, adminStaffRouter);
+// A partir de aqui los routers resuelven el acceso por PERMISOS, no por
+// lista de roles: el permiso vive en la regla de negocio y se puede
+// conceder o quitar a una persona concreta sin tocar el codigo.
+app.use('/api/admin/jobs', requireStaff, adminJobsRouter);
 app.use('/api/frappe', requireStaff, frappeRouter);
 app.use('/api/email', requireStaff, emailRouter);
 app.use('/api/staff', staffRouter);
@@ -191,11 +204,13 @@ const server = app.listen(config.port, () => {
   console.log(`   Binance Pay:  http://localhost:${config.port}/api/binance/create-order`);
   console.log(`   Mailpit UI:   http://localhost:54324`);
   console.log(`=================================================`);
+  startJobs();
 });
 
 // Graceful termination
 const shutdown = async () => {
   console.log('Shutting down gracefully...');
+  stopJobs();
   server.close(async () => {
     await pool.end();
     console.log('PostgreSQL connection pool closed.');

@@ -252,3 +252,35 @@ export const complianceLimiter = createLimiter({
   name: 'compliance',
   message: 'Has superado el limite de operaciones de mesa de control.',
 });
+
+/**
+ * Endpoints publicos de autenticacion (/api/auth/*).
+ * 20 intentos por ventana de 15 minutos por IP normalizada.
+ */
+export const authLimiter = createLimiter({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  name: 'auth',
+  message: 'Demasiados intentos de autenticacion. Intenta de nuevo en unos minutos.',
+  keyBy: (req: Request) => `auth:${normalizeIp(req.ip)}`,
+});
+
+/**
+ * Busqueda de destinatarios P2P (anti-scraping / enumeracion).
+ */
+export const lookupLimiter = createLimiter({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  name: 'p2p-lookup',
+  message: 'Has superado el limite de consultas de destinatarios. Intenta mas tarde.',
+});
+
+/**
+ * Registro de cobranzas en campo.
+ */
+export const collectionLimiter = createLimiter({
+  windowMs: HOUR,
+  limit: 60,
+  name: 'field-collection',
+  message: 'Has superado el limite horario de registro de cobranzas.',
+});

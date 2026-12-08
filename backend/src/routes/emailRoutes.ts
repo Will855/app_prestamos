@@ -2,16 +2,26 @@ import { Router, Request, Response } from 'express';
 import { emailService } from '../services/emailService.js';
 import { asyncHandler, AppError } from '../middlewares/errorHandler.js';
 import { ApiResponse, SendEmailDto } from '../types/index.js';
+import { config } from '../config/env.js';
+import { requirePermission } from '../middlewares/auth.js';
+import { StaffPermission } from '../services/permissionService.js';
+import { complianceLimiter } from '../middlewares/rateLimiter.js';
 
 export const emailRouter = Router();
 
+emailRouter.use(requirePermission(StaffPermission.EMAIL_SEND));
+emailRouter.use(complianceLimiter);
+
 /**
  * POST /api/email/test
- * Despachar emails de prueba para validar plantillas en Mailpit
+ * Despachar emails de prueba para validar plantillas en Mailpit (solo entorno no productivo)
  */
 emailRouter.post(
   '/test',
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    if (config.nodeEnv === 'production') {
+      throw new AppError('Ruta de prueba deshabilitada en produccion.', 404);
+    }
     const { template = 'welcome', to = 'test@ubii.dev', name = 'Carlos Mendoza' } = req.body as SendEmailDto;
 
     let result;

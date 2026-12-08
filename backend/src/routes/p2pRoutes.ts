@@ -1,10 +1,10 @@
 import { Router, Request, Response } from 'express';
 import { p2pService } from '../services/p2pService.js';
-import { validateBody } from '../middlewares/validateRequest.js';
+import { validateBody, validateUuidBody } from '../middlewares/validateRequest.js';
 import { requireAuth, requireProfileId } from '../middlewares/auth.js';
 import { asyncHandler } from '../middlewares/errorHandler.js';
 import { ApiResponse, P2PLookupDto, P2PTransferDto, RecipientProfile, P2PTransferResult } from '../types/index.js';
-import { transferLimiter } from '../middlewares/rateLimiter.js';
+import { transferLimiter, lookupLimiter } from '../middlewares/rateLimiter.js';
 
 export const p2pRouter = Router();
 
@@ -16,6 +16,7 @@ p2pRouter.use(requireAuth);
  */
 p2pRouter.post(
   '/lookup-recipient',
+  lookupLimiter,
   validateBody<P2PLookupDto>(['identifier']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const { identifier } = req.body;
@@ -41,7 +42,7 @@ p2pRouter.post(
   '/transfer',
   transferLimiter,
   validateBody<P2PTransferDto>(
-    ['senderProfileId', 'amountUSD'],
+    ['amountUSD'],
     (body) => {
       const amount = Number(body.amountUSD);
       if (isNaN(amount) || amount <= 0) {
@@ -51,12 +52,13 @@ p2pRouter.post(
       if (!recipient) {
         return 'recipientProfileId o recipientIdentifier es obligatorio.';
       }
-      if (body.senderProfileId === recipient) {
+      if (body.senderProfileId && body.senderProfileId === recipient) {
         return 'No puedes realizar una transferencia a ti mismo.';
       }
       return null;
     }
   ),
+  validateUuidBody(['senderProfileId', 'recipientProfileId']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const { senderProfileId, recipientProfileId, recipientIdentifier, amountUSD, note } = req.body;
 
@@ -104,22 +106,44 @@ p2pRouter.post(
 
 /**
  * POST /api/p2p/qr/create
- * Generar solicitud de cobro por QR dinámico
+ * Generar solicitud de cobro por QR dinámico (siempre vinculada al actor autenticado)
  */
 p2pRouter.post(
   '/qr/create',
-  validateBody(['profileId', 'amountUSD'], (body) => {
+  transferLimiter,
+  validateBody<Record<string, any>>(['amountUSD'], (body) => {
     const amount = Number(body.amountUSD);
-    if (isNaN(amount) || amount <= 0) {
+    if (!Number.isFinite(amount) || amount <= 0) {
       return 'amountUSD debe ser un número mayor a 0.';
+    }
+    if (body.expiresInMinutes !== undefined && body.expiresInMinutes !== null) {
+      const mins = Number(body.expiresInMinutes);
+      if (!Number.isInteger(mins) || mins < 1 || mins > 43200) {
+        return 'expiresInMinutes debe ser un entero entre 1 y 43200 minutos (30 dias).';
+      }
+    }
+    if (body.concept !== undefined && body.concept !== null) {
+      if (typeof body.concept !== 'string' || body.concept.length > 160) {
+        return 'El concepto debe ser texto de maximo 160 caracteres.';
+      }
     }
     return null;
   }),
+  validateUuidBody(['profileId']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const actorProfileId = requireProfileId(req);
     const { profileId, amountUSD, concept, expiresInMinutes } = req.body;
 
+    if (profileId && profileId !== actorProfileId) {
+      res.status(403).json({
+        success: false,
+        error: 'No tiene permisos para crear solicitudes de cobro a nombre de otro usuario.',
+      });
+      return;
+    }
+
     const result = await p2pService.createPaymentRequest(
-      profileId,
+      actorProfileId,
       Number(amountUSD),
       concept,
       expiresInMinutes
@@ -137,15 +161,26 @@ p2pRouter.post(
 
 /**
  * POST /api/p2p/qr/fulfill
- * Liquidar atómicamente una solicitud de cobro QR con bloqueo FOR UPDATE
+ * Liquidar atómicamente una solicitud de cobro QR usando exclusivamente el perfil del pagador autenticado
  */
 p2pRouter.post(
   '/qr/fulfill',
-  validateBody(['requestId', 'payerProfileId']),
+  transferLimiter,
+  validateBody(['requestId']),
+  validateUuidBody(['requestId', 'payerProfileId']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
+    const actorProfileId = requireProfileId(req);
     const { requestId, payerProfileId } = req.body;
 
-    const result = await p2pService.fulfillPaymentRequest(requestId, payerProfileId);
+    if (payerProfileId && payerProfileId !== actorProfileId) {
+      res.status(403).json({
+        success: false,
+        error: 'No tiene permisos para liquidar un cobro QR desde el perfil de otro usuario.',
+      });
+      return;
+    }
+
+    const result = await p2pService.fulfillPaymentRequest(requestId, actorProfileId);
 
     const response: ApiResponse = {
       success: true,
@@ -164,8 +199,12 @@ p2pRouter.post(
 p2pRouter.get(
   '/qr/:requestId',
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
-    const requestId = String(req.params.requestId);
-    const result = await p2pService.getPaymentRequest(requestId);
+    const requestId = String(req.params.requestId).trim();
+    if (!requestId || requestId.length > 64 || !/^[a-zA-Z0-9_-]+$/.test(requestId)) {
+      res.status(400).json({ success: false, error: 'Identificador de solicitud de cobro inválido.' });
+      return;
+    }
+    const result = await p2pService.getPaymentRequest(requestId, req.actor);
 
     const response: ApiResponse = {
       success: true,

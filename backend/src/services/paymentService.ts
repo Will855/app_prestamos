@@ -1,9 +1,23 @@
-import { query } from '../config/db.js';
+import { query, pool } from '../config/db.js';
 import { emailService } from './emailService.js';
 import { notificationService } from './notificationService.js';
 import { frappeService } from './frappeService.js';
 import { PendingPaymentItem, ApprovePaymentDto, RejectPaymentDto, ReportPaymentDto } from '../types/index.js';
 import { AppError } from '../middlewares/errorHandler.js';
+
+async function assertNotSelfPaymentReview(paymentId?: string, reviewerId?: string, actionLabel: string = 'revisar'): Promise<void> {
+  if (!reviewerId || !paymentId) return;
+  const ownerRes = await query(
+    `SELECT p.auth_user_id
+       FROM public.ubii_payments pay
+       JOIN public.ubii_profiles p ON p.id = pay.profile_id
+      WHERE pay.id = $1`,
+    [paymentId]
+  );
+  if (ownerRes.rowCount && ownerRes.rows[0].auth_user_id === reviewerId) {
+    throw new AppError(`Segregacion de funciones: un operador no puede ${actionLabel} pagos propios.`, 403);
+  }
+}
 
 export const paymentService = {
   /**
@@ -98,47 +112,71 @@ export const paymentService = {
 
     let targetPaymentId = paymentId;
 
-    // Si no se proporcionó paymentId, buscar o crear registro en ubii_payments en pending_review
+    // Si no se proporcionó paymentId, buscar o crear registro en ubii_payments en pending_review dentro de una transaccion
     if (!targetPaymentId) {
-      const existingPay = await query(
-        `SELECT id FROM public.ubii_payments 
-         WHERE loan_id = $1 AND installment_id = $2 AND status IN ('pending_review', 'pending_verification')
-         LIMIT 1`,
-        [loanId, installmentId]
-      );
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
 
-      if (existingPay.rowCount && existingPay.rows[0]) {
-        targetPaymentId = existingPay.rows[0].id;
-      } else {
-        const instRes = await query(
-          `SELECT amount, loan_id FROM public.ubii_installments WHERE id = $1`,
-          [installmentId]
+        const existingPay = await client.query(
+          `SELECT id FROM public.ubii_payments 
+           WHERE loan_id = $1 AND installment_id = $2 AND status IN ('pending_review', 'pending_verification')
+           LIMIT 1
+           FOR UPDATE`,
+          [loanId, installmentId]
         );
-        if (instRes.rowCount === 0) {
-          throw new AppError('Cuota no encontrada.', 404);
+
+        if (existingPay.rowCount && existingPay.rows[0]) {
+          targetPaymentId = existingPay.rows[0].id;
+        } else {
+          const instRes = await client.query(
+            `SELECT i.id, COALESCE(i.amount_due, i.amount) AS effective_due, i.status, l.profile_id, p.auth_user_id
+               FROM public.ubii_installments i
+               JOIN public.ubii_loans l ON l.id = i.loan_id
+               JOIN public.ubii_profiles p ON p.id = l.profile_id
+              WHERE i.id = $1 AND i.loan_id = $2
+              FOR UPDATE`,
+            [installmentId, loanId]
+          );
+          if (instRes.rowCount === 0) {
+            throw new AppError('Cuota o prestamo no encontrado.', 404);
+          }
+          const instRow = instRes.rows[0];
+          if (instRow.status === 'paid') {
+            throw new AppError('La cuota ya se encuentra pagada.', 409);
+          }
+          if (reviewerId && instRow.auth_user_id === reviewerId) {
+            throw new AppError('Segregacion de funciones: un operador no puede aprobar pagos propios.', 403);
+          }
+
+          const insertRes = await client.query(
+            `INSERT INTO public.ubii_payments (
+               loan_id, profile_id, installment_id, amount, payment_method, bank_origin, reference_number, status
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending_review')
+             RETURNING id`,
+            [
+              loanId,
+              instRow.profile_id,
+              installmentId,
+              instRow.effective_due,
+              'pago_movil',
+              bankOrigin || 'Banesco',
+              referenceNumber || `PM-ADMIN-${Date.now()}`,
+            ]
+          );
+          targetPaymentId = insertRes.rows[0].id;
         }
-        const loanRes = await query(
-          `SELECT profile_id FROM public.ubii_loans WHERE id = $1`,
-          [loanId]
-        );
-        const insertRes = await query(
-          `INSERT INTO public.ubii_payments (
-             loan_id, profile_id, installment_id, amount, payment_method, bank_origin, reference_number, status
-           ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending_review')
-           RETURNING id`,
-          [
-            loanId,
-            loanRes.rows[0].profile_id,
-            installmentId,
-            instRes.rows[0].amount,
-            'pago_movil',
-            bankOrigin || 'Banesco',
-            referenceNumber || `PM-ADMIN-${Date.now()}`,
-          ]
-        );
-        targetPaymentId = insertRes.rows[0].id;
+
+        await client.query('COMMIT');
+      } catch (txErr) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw txErr;
+      } finally {
+        client.release();
       }
     }
+
+    await assertNotSelfPaymentReview(targetPaymentId, reviewerId, 'aprobar');
 
     // Ejecutar RPC atómica de aprobación de pago
     let rpcResult: any;
@@ -149,7 +187,13 @@ export const paymentService = {
       );
       rpcResult = rpcRes.rows[0]?.result;
     } catch (err: any) {
-      throw new AppError(err.message || 'Error al aprobar el pago en base de datos.', 400);
+      const msg = err?.message || 'Error al aprobar el pago en base de datos.';
+      const statusCode = /no encontrado/i.test(msg)
+        ? 404
+        : /previamente|pagada|pendiente/i.test(msg)
+        ? 409
+        : 400;
+      throw new AppError(msg, statusCode);
     }
 
     const resolvedLoanId = rpcResult.loanId;
@@ -237,60 +281,24 @@ export const paymentService = {
       throw new AppError('paymentId es requerido para rechazar un pago.', 400);
     }
 
-    const payRes = await query(
-      `UPDATE public.ubii_payments 
-       SET status = 'rejected', updated_at = NOW() 
-       WHERE id = $1 
-       RETURNING profile_id, installment_id, amount, reference_number`,
-      [paymentId]
-    );
+    await assertNotSelfPaymentReview(paymentId, reviewerId, 'rechazar');
 
-    if (payRes.rowCount === 0) {
-      throw new AppError('Pago no encontrado para rechazar.', 404);
-    }
-
-    const { profile_id, installment_id, amount, reference_number } = payRes.rows[0];
-
-    // Revertir cuota a 'due_soon' o 'pending' si estaba en 'pending_review'
-    if (installment_id) {
-      await query(
-        `UPDATE public.ubii_installments 
-         SET status = 'due_soon' 
-         WHERE id = $1 AND status = 'pending_review'`,
-        [installment_id]
+    let rpcResult: any;
+    try {
+      const rpcRes = await query(
+        `SELECT public.reject_ubii_payment($1::uuid, $2::varchar, $3::uuid, $4::varchar, $5::text) AS result`,
+        [paymentId, finalReason, reviewerId || null, ipAddress || null, userAgent || null]
       );
+      rpcResult = rpcRes.rows[0]?.result;
+    } catch (err: any) {
+      const msg = err?.message || 'Error al rechazar pago.';
+      const statusCode = /no encontrado/i.test(msg) ? 404 : /pendiente/i.test(msg) ? 409 : 400;
+      throw new AppError(msg, statusCode);
     }
 
-    // Bitácora de no-repudio en ubii_audit_logs
-    await query(
-      `SELECT public.log_ubii_audit(
-        'REJECT_PAYMENT',
-        'payments',
-        $1::uuid,
-        $2::uuid,
-        'ubii_payments',
-        $3::uuid,
-        $4::jsonb,
-        $5::jsonb,
-        $6::jsonb,
-        $7::varchar,
-        $8::text
-      )`,
-      [
-        reviewerId || null,
-        profile_id,
-        paymentId,
-        JSON.stringify({ status: 'pending_review', amount: Number(amount) }),
-        JSON.stringify({ status: 'rejected', reason: finalReason }),
-        JSON.stringify({
-          reference_number,
-          rejection_reason: finalReason,
-          legal_basis: 'Ley de Mensajes de Datos y Firmas Electrónicas G.O. 37.076',
-        }),
-        ipAddress || null,
-        userAgent || null,
-      ]
-    );
+    const profile_id = rpcResult.profileId;
+    const amount = Number(rpcResult.amount);
+    const reference_number = rpcResult.referenceNumber;
 
     // Notificar al usuario vía inbox
     await notificationService.createNotification({

@@ -48,9 +48,13 @@ export const bankAccountService = {
 
     const profile = profRes.rows[0];
 
+    if (profile.kyc_status !== 'approved') {
+      throw new Error('Debes completar y aprobar tu verificación KYC antes de registrar cuentas bancarias.');
+    }
+
     // Anti-fraud: Bank account titular must match the KYC profile Cédula (SUDEBAN norm)
-    const cleanProfileCedula = profile.cedula_number.replace(/\D/g, '');
-    const cleanInputCedula = input.cedulaNumber.replace(/\D/g, '');
+    const cleanProfileCedula = profile.cedula_number.replace(/\D/g, '').replace(/^0+/, '');
+    const cleanInputCedula = input.cedulaNumber.replace(/\D/g, '').replace(/^0+/, '');
 
     if (cleanProfileCedula !== cleanInputCedula) {
       throw new Error(
@@ -69,9 +73,11 @@ export const bankAccountService = {
     let cleanPhone = input.phone?.trim() || '';
 
     if (input.accountType === 'pago_movil') {
-      if (!cleanPhone || !/^(0412|0414|0424|0416|0426)[0-9]{7}$/.test(cleanPhone.replace(/\D/g, ''))) {
+      const normalizedPhone = cleanPhone.replace(/\D/g, '');
+      if (!normalizedPhone || !/^(0412|0414|0424|0416|0426)[0-9]{7}$/.test(normalizedPhone)) {
         throw new Error('El número de teléfono para Pago Móvil debe ser válido (0412, 0414, 0424, 0416, 0426).');
       }
+      cleanPhone = normalizedPhone;
     } else {
       const numericAcc = cleanAccNum.replace(/\D/g, '');
       if (numericAcc.length !== 20) {
@@ -141,10 +147,68 @@ export const bankAccountService = {
    * Delete or deactivate bank account
    */
   async delete(id: string, profileId: string) {
-    const res = await pool.query(
-      `DELETE FROM public.ubii_bank_accounts WHERE id = $1 AND profile_id = $2 RETURNING id`,
-      [id, profileId]
-    );
-    return res.rowCount !== null && res.rowCount > 0;
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+
+      // 1. Bloquear la fila de la cuenta bancaria para evitar carreras con originacion concurrente
+      const accRes = await client.query(
+        `SELECT id, is_default FROM public.ubii_bank_accounts WHERE id = $1 AND profile_id = $2 FOR UPDATE`,
+        [id, profileId]
+      );
+
+      if (accRes.rowCount === 0) {
+        await client.query('ROLLBACK');
+        return false;
+      }
+
+      const wasDefault = accRes.rows[0].is_default;
+
+      // 2. Validar que la cuenta bancaria no este vinculada a un prestamo activo o vencido en curso
+      const activeLoanRes = await client.query(
+        `SELECT id, loan_number, status
+         FROM public.ubii_loans
+         WHERE bank_account_id = $1 AND status IN ('active', 'overdue')
+         LIMIT 1
+         FOR UPDATE`,
+        [id]
+      );
+
+      if (activeLoanRes.rowCount && activeLoanRes.rowCount > 0) {
+        throw new Error(
+          `No puedes eliminar esta cuenta bancaria porque está vinculada al crédito activo ${activeLoanRes.rows[0].loan_number}.`
+        );
+      }
+
+      const res = await client.query(
+        `DELETE FROM public.ubii_bank_accounts WHERE id = $1 AND profile_id = $2 RETURNING id`,
+        [id, profileId]
+      );
+
+      const deleted = res.rowCount !== null && res.rowCount > 0;
+
+      // 3. Si era la predeterminada, reasignar atomicamente a la cuenta restante más reciente
+      if (deleted && wasDefault) {
+        await client.query(
+          `UPDATE public.ubii_bank_accounts
+           SET is_default = true
+           WHERE id = (
+             SELECT id FROM public.ubii_bank_accounts
+             WHERE profile_id = $1
+             ORDER BY created_at DESC
+             LIMIT 1
+           )`,
+          [profileId]
+        );
+      }
+
+      await client.query('COMMIT');
+      return deleted;
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
   },
 };
