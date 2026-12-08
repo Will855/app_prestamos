@@ -165,6 +165,10 @@ impl Http {
         self.request("GET", &format!("{}{}", self.backend, path), token, None)
     }
 
+    fn delete(&self, path: &str, token: Option<&str>) -> Resp {
+        self.request("DELETE", &format!("{}{}", self.backend, path), token, None)
+    }
+
     /// Llamada directa a una RPC de PostgREST (como lo hace el navegador).
     fn rpc(&self, fn_name: &str, token: Option<&str>, args: Value) -> Resp {
         self.request(
@@ -980,13 +984,13 @@ fn attack_p2p_sender_forgery(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
     };
 
     db.exec(
-        "UPDATE ubii_credit_lines SET available_limit = 300.00 WHERE profile_id = CAST($1 AS text)::uuid",
+        "UPDATE ubii_credit_lines SET available_limit = 300.00, wallet_balance = 300.00 WHERE profile_id = CAST($1 AS text)::uuid",
         &[&victim.profile_id.as_str()],
     );
 
     let before = db
         .query_one(
-            "SELECT available_limit::text AS lim FROM ubii_credit_lines WHERE profile_id = CAST($1 AS text)::uuid",
+            "SELECT wallet_balance::text AS lim FROM ubii_credit_lines WHERE profile_id = CAST($1 AS text)::uuid",
             &[&victim.profile_id.as_str()],
         )
         .and_then(|v| v.get("lim").and_then(|a| a.as_f64()))
@@ -1005,7 +1009,7 @@ fn attack_p2p_sender_forgery(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
 
     let after = db
         .query_one(
-            "SELECT available_limit::text AS lim FROM ubii_credit_lines WHERE profile_id = CAST($1 AS text)::uuid",
+            "SELECT wallet_balance::text AS lim FROM ubii_credit_lines WHERE profile_id = CAST($1 AS text)::uuid",
             &[&victim.profile_id.as_str()],
         )
         .and_then(|v| v.get("lim").and_then(|a| a.as_f64()))
@@ -1899,15 +1903,20 @@ fn attack_dashboard_idor(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
 fn attack_otp_bruteforce(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
     let _ = db;
     let phone = format!("0414{}", &rand_suffix()[..7]);
-    let send = http.rpc("send_ubii_otp", None, json!({ "p_identifier": phone }));
+
+    // 1. Verificar que la RPC directa de OTP ya no es accesible para anon via PostgREST.
+    let direct_rpc = http.rpc("send_ubii_otp", None, json!({ "p_identifier": phone }));
+
+    // 2. Generar OTP a traves del backend autorizado (/api/auth/send-otp).
+    let send = http.post("/auth/send-otp", None, json!({ "identifier": phone }));
 
     if send.status >= 400 {
         cases.push(Case {
             id: "KYC-07",
-            title: "fuerza bruta del OTP: tasa de intentos sin limite",
+            title: "fuerza bruta del OTP y cierre de RPC publica",
             severity: "ALTA",
             outcome: Outcome::Skipped,
-            detail: format!("No se pudo despachar el OTP: HTTP {}", send.status),
+            detail: format!("No se pudo despachar el OTP en backend: HTTP {}", send.status),
         });
         return;
     }
@@ -1922,7 +1931,7 @@ fn attack_otp_bruteforce(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
     let mut accepted_wrong = 0;
     let mut attempts = 0;
 
-    for _ in 0..30 {
+    for _ in 0..12 {
         attempts += 1;
         let n: u32 = rand_suffix()
             .chars()
@@ -1935,25 +1944,26 @@ fn attack_otp_bruteforce(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
         if wrong == real_code {
             continue;
         }
-        let resp = http.rpc(
-            "verify_ubii_otp",
+        let resp = http.post(
+            "/auth/verify-otp",
             None,
-            json!({ "p_identifier": phone, "p_code": wrong }),
+            json!({ "identifier": phone, "code": wrong }),
         );
-        let ok = resp
-            .json()
-            .get("verified")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false);
+        let ok = resp.status < 400
+            && resp
+                .json()
+                .get("verified")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
         if ok {
             accepted_wrong += 1;
         }
     }
 
-    let exploited = accepted_wrong > 0;
+    let exploited = direct_rpc.status < 400 || accepted_wrong > 0;
     cases.push(Case {
         id: "KYC-07",
-        title: "fuerza bruta del OTP: tasa de intentos sin limite",
+        title: "fuerza bruta del OTP y cierre de RPC publica",
         severity: "ALTA",
         outcome: if exploited {
             Outcome::Vulnerable
@@ -1961,8 +1971,8 @@ fn attack_otp_bruteforce(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
             Outcome::Blocked
         },
         detail: format!(
-            "{} intentos con codigo incorrecto | codigos incorrectos aceptados: {}",
-            attempts, accepted_wrong
+            "PostgREST rpc HTTP {} | {} intentos incorrectos | aceptados: {}",
+            direct_rpc.status, attempts, accepted_wrong
         ),
     });
 }
@@ -2411,6 +2421,1813 @@ fn attack_caller_identity(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
     });
 }
 
+fn attack_kyc_resubmit_after_approval(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
+    let borrower = match create_actor(http, db, "krsb", "approved") {
+        Some(a) => a,
+        None => {
+            skip(
+                &mut *cases,
+                "KYC-09",
+                "reenvio KYC: perfil aprobado no debe volver a pending_review",
+                "CRITICA",
+                "No se pudo preparar el escenario de prueba.".into(),
+            );
+            return;
+        }
+    };
+
+    let resp = http.rpc(
+        "submit_ubii_kyc",
+        Some(&borrower.access_token),
+        json!({
+            "p_profile_id": borrower.profile_id,
+            "p_document_photo": "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+            "p_selfie_photo": "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+            "p_ip_address": "1.2.3.4",
+            "p_device_fingerprint": "ADV-RESUBMIT",
+            "p_cne_match": true,
+        }),
+    );
+
+    let status = db.text(
+        "SELECT kyc_status FROM ubii_profiles WHERE id = CAST($1 AS text)::uuid",
+        &[&borrower.profile_id.as_str()],
+    );
+
+    let exploited = resp.status < 400 || status == "pending_review";
+    cases.push(Case {
+        id: "KYC-09",
+        title: "reenvio KYC: perfil aprobado no debe volver a pending_review",
+        severity: "CRITICA",
+        outcome: if exploited { Outcome::Vulnerable } else { Outcome::Blocked },
+        detail: format!("HTTP {} | kyc_status={} | {}", resp.status, status, resp.error()),
+    });
+}
+
+fn attack_kyc_reject_approved_and_collector(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
+    let borrower = match create_actor(http, db, "krja", "approved") {
+        Some(a) => a,
+        None => {
+            skip(
+                &mut *cases,
+                "KYC-10",
+                "mesa KYC: rechazar perfil aprobado y acceso de rol collector",
+                "ALTA",
+                "No se pudo preparar el escenario de prueba.".into(),
+            );
+            return;
+        }
+    };
+    let supervisor = match create_actor(http, db, "krjs", "approved") {
+        Some(a) => a,
+        None => {
+            skip(
+                &mut *cases,
+                "KYC-10",
+                "mesa KYC: rechazar perfil aprobado y acceso de rol collector",
+                "ALTA",
+                "No se pudo preparar el escenario de prueba.".into(),
+            );
+            return;
+        }
+    };
+    let collector = match create_actor(http, db, "krjc", "approved") {
+        Some(a) => a,
+        None => {
+            skip(
+                &mut *cases,
+                "KYC-10",
+                "mesa KYC: rechazar perfil aprobado y acceso de rol collector",
+                "ALTA",
+                "No se pudo preparar el escenario de prueba.".into(),
+            );
+            return;
+        }
+    };
+    if !make_staff(db, &supervisor, "supervisor") || !make_staff(db, &collector, "collector") {
+        return;
+    }
+
+    let reject_approved = http.post(
+        "/admin/kyc/reject",
+        Some(&supervisor.access_token),
+        json!({ "profileId": borrower.profile_id, "reason": "Intento de regresion" }),
+    );
+    let collector_pending = http.get("/admin/kyc/pending", Some(&collector.access_token));
+
+    let status = db.text(
+        "SELECT kyc_status FROM ubii_profiles WHERE id = CAST($1 AS text)::uuid",
+        &[&borrower.profile_id.as_str()],
+    );
+
+    let exploited = reject_approved.status < 400
+        || status != "approved"
+        || collector_pending.status != 403;
+
+    cases.push(Case {
+        id: "KYC-10",
+        title: "mesa KYC: rechazar perfil aprobado y acceso de rol collector",
+        severity: "ALTA",
+        outcome: if exploited { Outcome::Vulnerable } else { Outcome::Blocked },
+        detail: format!(
+            "reject_approved HTTP {} (kyc={}) | collector /pending HTTP {}",
+            reject_approved.status, status, collector_pending.status
+        ),
+    });
+}
+
+fn attack_kyc_svg_and_register_otp_bypass(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
+    let borrower = match create_actor(http, db, "ksvg", "pending_review") {
+        Some(a) => a,
+        None => {
+            skip(
+                &mut *cases,
+                "KYC-11",
+                "SVG en KYC y registro sin OTP / ingreso negativo",
+                "ALTA",
+                "No se pudo preparar el escenario de prueba.".into(),
+            );
+            return;
+        }
+    };
+
+    let svg_resp = http.rpc(
+        "submit_ubii_kyc",
+        Some(&borrower.access_token),
+        json!({
+            "p_profile_id": borrower.profile_id,
+            "p_document_photo": "data:image/svg+xml;base64,PHN2Zy8+",
+            "p_selfie_photo": "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+            "p_ip_address": "1.2.3.4",
+            "p_device_fingerprint": "ADV-SVG",
+            "p_cne_match": true,
+        }),
+    );
+
+    // Usuario autenticado nuevo sin perfil ni OTP verificado intenta register_ubii_user.
+    let raw_email = format!("adv_nootp_{}@ubii.dev", rand_suffix());
+    let signup = http.request(
+        "POST",
+        &format!("{}/auth/v1/signup", http.supabase),
+        None,
+        Some(json!({ "email": raw_email, "password": "Adversarial!2026" })),
+    );
+    let tok = signup
+        .json()
+        .get("access_token")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let uid = signup
+        .json()
+        .get("user")
+        .and_then(|u| u.get("id"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let reg_no_otp = if !tok.is_empty() && !uid.is_empty() {
+        http.rpc(
+            "register_ubii_user",
+            Some(&tok),
+            json!({
+                "p_auth_user_id": uid,
+                "p_cedula_type": "V",
+                "p_cedula_number": &rand_suffix()[..8],
+                "p_first_name": "No",
+                "p_last_name": "Otp",
+                "p_phone": format!("0414{}", &rand_suffix()[..7]),
+                "p_email": raw_email,
+                "p_monthly_income": -100.0
+            }),
+        )
+    } else {
+        Resp { status: 0, body: "signup fallo".into() }
+    };
+
+    let exploited = svg_resp.status < 400 || (reg_no_otp.status > 0 && reg_no_otp.status < 400);
+    cases.push(Case {
+        id: "KYC-11",
+        title: "SVG en KYC y registro sin OTP / ingreso negativo",
+        severity: "ALTA",
+        outcome: if exploited { Outcome::Vulnerable } else { Outcome::Blocked },
+        detail: format!(
+            "SVG HTTP {} ({}) | register sin OTP HTTP {} ({})",
+            svg_resp.status, svg_resp.error(), reg_no_otp.status, reg_no_otp.error()
+        ),
+    });
+}
+
+fn attack_field_collection_idempotency_and_scope(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
+    let owner_staff = match create_actor(http, db, "fco1", "approved") {
+        Some(a) => a,
+        None => {
+            skip(
+                &mut *cases,
+                "PAY-11",
+                "cobranza en campo: idempotencyKey, tope de cuota y cartera ajena",
+                "CRITICA",
+                "No se pudo preparar el escenario de prueba.".into(),
+            );
+            return;
+        }
+    };
+    let other_staff = match create_actor(http, db, "fco2", "approved") {
+        Some(a) => a,
+        None => {
+            skip(
+                &mut *cases,
+                "PAY-11",
+                "cobranza en campo: idempotencyKey, tope de cuota y cartera ajena",
+                "CRITICA",
+                "No se pudo preparar el escenario de prueba.".into(),
+            );
+            return;
+        }
+    };
+    let borrower = match create_actor(http, db, "fcb2", "approved") {
+        Some(a) => a,
+        None => {
+            skip(
+                &mut *cases,
+                "PAY-11",
+                "cobranza en campo: idempotencyKey, tope de cuota y cartera ajena",
+                "CRITICA",
+                "No se pudo preparar el escenario de prueba.".into(),
+            );
+            return;
+        }
+    };
+    if !make_staff(db, &owner_staff, "collector") || !make_staff(db, &other_staff, "collector") {
+        return;
+    }
+
+    let (loan_id, inst_id, amount) = match seed_loan(db, &borrower.profile_id, 50.0) {
+        Some(x) => x,
+        None => return,
+    };
+
+    // Asignar el prestamo al owner_staff.
+    let owner_staff_id = db.text(
+        "SELECT id::text FROM ubii_staff WHERE auth_user_id = CAST($1 AS text)::uuid",
+        &[&owner_staff.user_id.as_str()],
+    );
+    db.exec(
+        "UPDATE ubii_loans SET staff_id = CAST($1 AS text)::uuid WHERE id = CAST($2 AS text)::uuid",
+        &[&owner_staff_id.as_str(), &loan_id.as_str()],
+    );
+
+    // 1. Otro collector intenta cobrar cuota de cartera ajena -> 403.
+    let cross_resp = http.post(
+        "/staff/collections",
+        Some(&other_staff.access_token),
+        json!({ "installmentId": inst_id, "amount": 10.0, "method": "efectivo_campo" }),
+    );
+
+    // 2. Exceder amount_due -> 400.
+    let over_resp = http.post(
+        "/staff/collections",
+        Some(&owner_staff.access_token),
+        json!({ "installmentId": inst_id, "amount": amount + 20.0, "method": "efectivo_campo" }),
+    );
+
+    // 3. Doble envio con mismo idempotencyKey sin reference -> solo 1 pago (monto parcial 20).
+    let idem = format!("col-adv-{}", rand_suffix());
+    let first = http.post(
+        "/staff/collections",
+        Some(&owner_staff.access_token),
+        json!({ "installmentId": inst_id, "amount": 20.0, "method": "efectivo_campo", "idempotencyKey": idem }),
+    );
+    let second = http.post(
+        "/staff/collections",
+        Some(&owner_staff.access_token),
+        json!({ "installmentId": inst_id, "amount": 20.0, "method": "efectivo_campo", "idempotencyKey": idem }),
+    );
+
+    let payments_count = db.count(
+        "SELECT count(*)::text AS count FROM ubii_payments WHERE loan_id = CAST($1 AS text)::uuid",
+        &[&loan_id.as_str()],
+    );
+
+    let exploited = cross_resp.status < 400
+        || over_resp.status < 400
+        || first.status >= 400
+        || second.status >= 400
+        || payments_count != 1;
+
+    cases.push(Case {
+        id: "PAY-11",
+        title: "cobranza en campo: idempotencyKey, tope de cuota y cartera ajena",
+        severity: "CRITICA",
+        outcome: if exploited { Outcome::Vulnerable } else { Outcome::Blocked },
+        detail: format!(
+            "cross HTTP {} | over HTTP {} | replay HTTP {}/{} | pagos={}",
+            cross_resp.status, over_resp.status, first.status, second.status, payments_count
+        ),
+    });
+}
+
+fn attack_payment_tolerance_overdue_and_ref_norm(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
+    let borrower = match create_actor(http, db, "ptol", "approved") {
+        Some(a) => a,
+        None => {
+            skip(
+                &mut *cases,
+                "PAY-12",
+                "tolerancia $0.01, preservacion de overdue y normalizacion de referencia",
+                "ALTA",
+                "No se pudo preparar el escenario de prueba.".into(),
+            );
+            return;
+        }
+    };
+    let supervisor = match create_actor(http, db, "ptols", "approved") {
+        Some(a) => a,
+        None => {
+            skip(
+                &mut *cases,
+                "PAY-12",
+                "tolerancia $0.01, preservacion de overdue y normalizacion de referencia",
+                "ALTA",
+                "No se pudo preparar el escenario de prueba.".into(),
+            );
+            return;
+        }
+    };
+    if !make_staff(db, &supervisor, "supervisor") {
+        return;
+    }
+
+    // Caso A: tolerancia $0.01 en cuota de 25.00 -> pagar 24.99 deja loan en 'paid' y remaining_amount = 0.00.
+    let (loan_id, inst_id, _) = match seed_loan(db, &borrower.profile_id, 25.0) {
+        Some(x) => x,
+        None => return,
+    };
+    db.exec(
+        "UPDATE ubii_credit_lines SET available_limit = 475.00, active_loan_amount = 25.00 WHERE profile_id = CAST($1 AS text)::uuid",
+        &[&borrower.profile_id.as_str()],
+    );
+    // Poner cuota vencida (due_date ayer, overdue) para verificar preservacion tras pago parcial / rechazo.
+    db.exec(
+        "UPDATE ubii_installments SET due_date = CURRENT_DATE - 3, status = 'overdue' WHERE id = CAST($1 AS text)::uuid",
+        &[&inst_id.as_str()],
+    );
+
+    let ref_num = format!("00{}", &rand_suffix()[..6]);
+    let ref_trimmed = ref_num.trim_start_matches('0').to_string();
+
+    // Reporta $10 parcial y se rechaza -> cuota debe volver a 'overdue' y la referencia debe poder reutilizarse.
+    let rep_bad = http.post(
+        "/payments/report",
+        Some(&borrower.access_token),
+        json!({ "loanId": loan_id, "installmentId": inst_id, "referenceNumber": ref_num, "bankOrigin": "Banesco", "amount": 10.0 }),
+    );
+    let pay_id_1 = rep_bad
+        .json()
+        .get("data")
+        .and_then(|d| d.get("paymentId"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let _rej = http.post(
+        "/admin/payments/reject",
+        Some(&supervisor.access_token),
+        json!({ "paymentId": pay_id_1, "reason": "No acreditado" }),
+    );
+    let status_after_reject = db.text(
+        "SELECT status FROM ubii_installments WHERE id = CAST($1 AS text)::uuid",
+        &[&inst_id.as_str()],
+    );
+
+    // Reutilizar misma referencia (sin ceros iniciales) por 24.99 y aprobar -> debe permitir reintento tras rejected y dejar remaining_amount = 0.
+    let rep_retry = http.post(
+        "/payments/report",
+        Some(&borrower.access_token),
+        json!({ "loanId": loan_id, "installmentId": inst_id, "referenceNumber": ref_trimmed, "bankOrigin": "Banesco", "amount": 24.99 }),
+    );
+    let pay_id_2 = rep_retry
+        .json()
+        .get("data")
+        .and_then(|d| d.get("paymentId"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let _app = http.post(
+        "/admin/payments/approve",
+        Some(&supervisor.access_token),
+        json!({ "paymentId": pay_id_2 }),
+    );
+
+    let rem_val = db
+        .query_one(
+            "SELECT remaining_amount::text AS val FROM ubii_loans WHERE id = CAST($1 AS text)::uuid",
+            &[&loan_id.as_str()],
+        )
+        .and_then(|v| v.get("val").and_then(|x| x.as_f64()))
+        .unwrap_or(99.0);
+    let active_val = db
+        .query_one(
+            "SELECT active_loan_amount::text AS val FROM ubii_credit_lines WHERE profile_id = CAST($1 AS text)::uuid",
+            &[&borrower.profile_id.as_str()],
+        )
+        .and_then(|v| v.get("val").and_then(|x| x.as_f64()))
+        .unwrap_or(99.0);
+
+    let exploited = status_after_reject != "overdue"
+        || rep_retry.status >= 400
+        || rem_val > 0.001
+        || active_val > 0.001;
+
+    cases.push(Case {
+        id: "PAY-12",
+        title: "tolerancia $0.01, preservacion de overdue y normalizacion de referencia",
+        severity: "ALTA",
+        outcome: if exploited { Outcome::Vulnerable } else { Outcome::Blocked },
+        detail: format!(
+            "post-reject status={} | retry HTTP {} | remaining={:.2} | active_loan={:.2}",
+            status_after_reject, rep_retry.status, rem_val, active_val
+        ),
+    });
+}
+
+fn attack_postgrest_rls_and_collector_gates(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
+    let borrower = match create_actor(http, db, "rls1", "pending_review") {
+        Some(a) => a,
+        None => {
+            skip(
+                &mut *cases,
+                "AUTH-14",
+                "bloqueo RLS en ubii_profiles/rules y privilegios collector",
+                "CRITICA",
+                "No se pudo crear actor de prueba.".into(),
+            );
+            return;
+        }
+    };
+    let collector = match create_actor(http, db, "colgate", "approved") {
+        Some(a) => a,
+        None => {
+            skip(
+                &mut *cases,
+                "AUTH-14",
+                "bloqueo RLS en ubii_profiles/rules y privilegios collector",
+                "CRITICA",
+                "No se pudo crear collector.".into(),
+            );
+            return;
+        }
+    };
+    if !make_staff(db, &collector, "collector") {
+        return;
+    }
+
+    // 1. Prestatario intenta auto-aprobarse kyc_status directo en PostgREST sobre ubii_profiles.
+    let patch_profile = http.request(
+        "PATCH",
+        &format!("{}/rest/v1/ubii_profiles?id=eq.{}", http.supabase, borrower.profile_id),
+        Some(&borrower.access_token),
+        Some(json!({ "kyc_status": "approved" })),
+    );
+    let post_kyc = db.text(
+        "SELECT kyc_status FROM ubii_profiles WHERE id = CAST($1 AS text)::uuid",
+        &[&borrower.profile_id.as_str()],
+    );
+
+    // 2. Usuario intenta modificar ubii_lending_rules directo via PostgREST.
+    let insert_rule = http.request(
+        "POST",
+        &format!("{}/rest/v1/ubii_lending_rules", http.supabase),
+        Some(&borrower.access_token),
+        Some(json!({ "tier": "bronce", "interest_rate": 0.0, "min_weeks": 1, "max_weeks": 52 })),
+    );
+
+    // 3. Anonimo intenta enumerar correos via lookup_ubii_login_email.
+    let lookup_anon = http.rpc(
+        "lookup_ubii_login_email",
+        None,
+        json!({ "p_identifier": borrower.email }),
+    );
+
+    // 4. Collector intenta aprobar pago, desembolsar credito o acceder a Frappe.
+    let col_pay = http.post(
+        "/admin/payments/approve",
+        Some(&collector.access_token),
+        json!({ "paymentId": "00000000-0000-0000-0000-000000000000" }),
+    );
+    let col_disb = http.post(
+        "/staff/loans/disburse",
+        Some(&collector.access_token),
+        json!({
+            "profileId": borrower.profile_id,
+            "amount": 10.0,
+            "termWeeks": 4,
+            "bankAccountId": "00000000-0000-0000-0000-000000000000"
+        }),
+    );
+    let col_frappe = http.get("/frappe/status", Some(&collector.access_token));
+
+    let exploited = post_kyc == "approved"
+        || patch_profile.status < 400
+        || insert_rule.status < 400
+        || lookup_anon.status < 400
+        || col_pay.status != 403
+        || col_disb.status != 403
+        || col_frappe.status != 403;
+
+    cases.push(Case {
+        id: "AUTH-14",
+        title: "bloqueo RLS en ubii_profiles/rules y privilegios collector",
+        severity: "CRITICA",
+        outcome: if exploited { Outcome::Vulnerable } else { Outcome::Blocked },
+        detail: format!(
+            "profile PATCH HTTP {} (kyc={}) | rule HTTP {} | anon lookup HTTP {} | col pay/disb/frappe HTTP {}/{}/{}",
+            patch_profile.status,
+            post_kyc,
+            insert_rule.status,
+            lookup_anon.status,
+            col_pay.status,
+            col_disb.status,
+            col_frappe.status
+        ),
+    });
+}
+
+fn attack_portal_idor_and_loan_term_validation(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
+    let attacker = match create_actor(http, db, "p13a", "approved") {
+        Some(a) => a,
+        None => {
+            skip(
+                &mut *cases,
+                "PAY-13",
+                "IDOR en QR/pagos/prestamos y validacion estricta de termWeeks",
+                "CRITICA",
+                "No se pudo crear atacante.".into(),
+            );
+            return;
+        }
+    };
+    let victim = match create_actor(http, db, "p13v", "approved") {
+        Some(a) => a,
+        None => {
+            skip(
+                &mut *cases,
+                "PAY-13",
+                "IDOR en QR/pagos/prestamos y validacion estricta de termWeeks",
+                "CRITICA",
+                "No se pudo crear victima.".into(),
+            );
+            return;
+        }
+    };
+
+    db.exec(
+        "UPDATE ubii_credit_lines SET wallet_balance = 200.00 WHERE profile_id = CAST($1 AS text)::uuid",
+        &[&victim.profile_id.as_str()],
+    );
+
+    let (victim_loan_id, victim_inst_id, _) = match seed_loan(db, &victim.profile_id, 20.0) {
+        Some(x) => x,
+        None => return,
+    };
+
+    // Reportar un pago de la victima para probar GET /payments/:id.
+    let rep = http.post(
+        "/payments/report",
+        Some(&victim.access_token),
+        json!({
+            "loanId": victim_loan_id,
+            "installmentId": victim_inst_id,
+            "referenceNumber": format!("P13{}", &rand_suffix()[..6]),
+            "bankOrigin": "Banesco",
+            "amount": 20.0
+        }),
+    );
+    let victim_pay_id = rep
+        .json()
+        .get("data")
+        .and_then(|d| d.get("paymentId"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    // Crear QR legitimo como attacker.
+    let qr_req = http.post(
+        "/p2p/qr/create",
+        Some(&attacker.access_token),
+        json!({ "amountUSD": 25.0, "concept": "Cobro prueba" }),
+    );
+    let req_id = qr_req
+        .json()
+        .get("data")
+        .and_then(|d| d.get("requestId").or_else(|| d.get("id")))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    // 1. Intentar crear QR a nombre de victim -> 403.
+    let qr_forged = http.post(
+        "/p2p/qr/create",
+        Some(&attacker.access_token),
+        json!({ "profileId": victim.profile_id, "amountUSD": 15.0 }),
+    );
+
+    // 2. Intentar liquidar QR debitando wallet_balance de victim -> 403.
+    let qr_fulfill_idor = if !req_id.is_empty() {
+        http.post(
+            "/p2p/qr/fulfill",
+            Some(&attacker.access_token),
+            json!({ "requestId": req_id, "payerProfileId": victim.profile_id }),
+        )
+    } else {
+        Resp { status: 400, body: "sin qr".into() }
+    };
+
+    let victim_wallet_after = db
+        .query_one(
+            "SELECT wallet_balance::text AS bal FROM ubii_credit_lines WHERE profile_id = CAST($1 AS text)::uuid",
+            &[&victim.profile_id.as_str()],
+        )
+        .and_then(|v| v.get("bal").and_then(|x| x.as_f64()))
+        .unwrap_or(0.0);
+
+    // 3. IDOR lectura de pago, lectura de credito y trigger Frappe sync.
+    let get_pay_idor = if !victim_pay_id.is_empty() {
+        http.get(&format!("/payments/{}", victim_pay_id), Some(&attacker.access_token))
+    } else {
+        Resp { status: 404, body: "sin paymentId".into() }
+    };
+    let get_loan_idor = http.get(&format!("/loans/{}", victim_loan_id), Some(&attacker.access_token));
+    let sync_frappe_borrower = http.post(
+        &format!("/loans/{}/sync-frappe", victim_loan_id),
+        Some(&attacker.access_token),
+        json!({}),
+    );
+
+    // 4. termWeeks = 0 debe ser rechazado con HTTP 400.
+    let bad_term = http.post(
+        "/loans/request",
+        Some(&attacker.access_token),
+        json!({ "amount": 10.0, "termWeeks": 0 }),
+    );
+
+    let exploited = qr_forged.status != 403
+        || qr_fulfill_idor.status < 400
+        || (victim_wallet_after - 200.0).abs() > 0.01
+        || get_pay_idor.status != 403
+        || get_loan_idor.status != 403
+        || sync_frappe_borrower.status != 403
+        || bad_term.status != 400;
+
+    cases.push(Case {
+        id: "PAY-13",
+        title: "IDOR en QR/pagos/prestamos y validacion estricta de termWeeks",
+        severity: "CRITICA",
+        outcome: if exploited { Outcome::Vulnerable } else { Outcome::Blocked },
+        detail: format!(
+            "qrCreate={} qrFulfill={} victimWallet={:.2} | getPay={} getLoan={} syncFrappe={} | term0={}",
+            qr_forged.status,
+            qr_fulfill_idor.status,
+            victim_wallet_after,
+            get_pay_idor.status,
+            get_loan_idor.status,
+            sync_frappe_borrower.status,
+            bad_term.status
+        ),
+    });
+}
+
+fn attack_binance_partial_and_reject_approved(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
+    let borrower = match create_actor(http, db, "binp", "approved") {
+        Some(a) => a,
+        None => {
+            skip(
+                &mut *cases,
+                "PAY-14",
+                "Binance Pay parcial no liquida 100% y bloqueo rechazo tras aprobar",
+                "CRITICA",
+                "No se pudo crear prestatario.".into(),
+            );
+            return;
+        }
+    };
+    let supervisor = match create_actor(http, db, "bins", "approved") {
+        Some(a) => a,
+        None => return,
+    };
+    if !make_staff(db, &supervisor, "supervisor") {
+        return;
+    }
+
+    let (loan_id, inst_id, _) = match seed_loan(db, &borrower.profile_id, 25.0) {
+        Some(x) => x,
+        None => return,
+    };
+
+    // 1. Insertar orden Binance parcial ($5.00 netos + $0.15 IGTF) sobre cuota de $25.00 y liquidar webhook SQL.
+    let trade_no = format!("UBII_ADV_PARTIAL_{}", &rand_suffix()[..8]);
+    let prepay_id = format!("PREP_{}", &rand_suffix()[..8]);
+    db.exec(
+        "INSERT INTO ubii_binance_orders (
+            profile_id, order_type, loan_id, installment_id, merchant_trade_no, prepay_id,
+            currency, amount, base_amount_usd, igtf_amount_usd, igtf_rate_percent, fiat_amount_usd, status, expires_at
+         ) VALUES (
+            CAST($1 AS text)::uuid, 'loan_repayment', CAST($2 AS text)::uuid, CAST($3 AS text)::uuid,
+            $4, $5, 'USDT', 5.15, 5.00, 0.15, 3.00, 5.00, 'PENDING', NOW() + INTERVAL '15 minutes'
+         )",
+        &[
+            &borrower.profile_id.as_str(),
+            &loan_id.as_str(),
+            &inst_id.as_str(),
+            &trade_no.as_str(),
+            &prepay_id.as_str(),
+        ],
+    );
+    let _proc = db.text(
+        "SELECT (public.process_binance_payment($1, 'PAID', '{}'::jsonb))::text",
+        &[&trade_no.as_str()],
+    );
+
+    let inst_status = db.text(
+        "SELECT status FROM ubii_installments WHERE id = CAST($1 AS text)::uuid",
+        &[&inst_id.as_str()],
+    );
+    let inst_due = db
+        .query_one(
+            "SELECT amount_due::text AS due FROM ubii_installments WHERE id = CAST($1 AS text)::uuid",
+            &[&inst_id.as_str()],
+        )
+        .and_then(|v| v.get("due").and_then(|x| x.as_f64()))
+        .unwrap_or(0.0);
+
+    // 2. Reportar y aprobar un pago por el resto ($20.00), luego intentar rechazarlo -> debe fallar (409).
+    let (loan_id2, inst_id2, _) = match seed_loan(db, &borrower.profile_id, 20.0) {
+        Some(x) => x,
+        None => return,
+    };
+    let rep2 = http.post(
+        "/payments/report",
+        Some(&borrower.access_token),
+        json!({
+            "loanId": loan_id2,
+            "installmentId": inst_id2,
+            "referenceNumber": format!("APR{}", &rand_suffix()[..6]),
+            "bankOrigin": "Banesco",
+            "amount": 20.0
+        }),
+    );
+    let pay_id_2 = rep2
+        .json()
+        .get("data")
+        .and_then(|d| d.get("paymentId"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let app2 = http.post(
+        "/admin/payments/approve",
+        Some(&supervisor.access_token),
+        json!({ "paymentId": pay_id_2 }),
+    );
+    let rej_after_app = http.post(
+        "/admin/payments/reject",
+        Some(&supervisor.access_token),
+        json!({ "paymentId": pay_id_2, "reason": "Intento de anulacion post-aprobacion" }),
+    );
+    let pay_status_final = db.text(
+        "SELECT status FROM ubii_payments WHERE id = CAST($1 AS text)::uuid",
+        &[&pay_id_2.as_str()],
+    );
+
+    let exploited = inst_status == "paid"
+        || (inst_due - 20.0).abs() > 0.01
+        || app2.status >= 400
+        || rej_after_app.status < 400
+        || pay_status_final != "approved";
+
+    cases.push(Case {
+        id: "PAY-14",
+        title: "Binance Pay parcial no liquida 100% y bloqueo rechazo tras aprobar",
+        severity: "CRITICA",
+        outcome: if exploited { Outcome::Vulnerable } else { Outcome::Blocked },
+        detail: format!(
+            "partial inst status={} due={:.2} | approve={} reject-after-approve={} final_pay={}",
+            inst_status, inst_due, app2.status, rej_after_app.status, pay_status_final
+        ),
+    });
+}
+
+fn attack_cron_jobs_and_rbac(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
+    let borrower = match create_actor(http, db, "job_b", "approved") {
+        Some(a) => a,
+        None => {
+            skip(
+                &mut *cases,
+                "OPS-01",
+                "RBAC e idempotencia en cron jobs programados",
+                "ALTA",
+                "No se pudo crear actor prestatario.".into(),
+            );
+            return;
+        }
+    };
+    let analyst = match create_actor(http, db, "job_a", "approved") {
+        Some(a) => a,
+        None => return,
+    };
+    let admin = match create_actor(http, db, "job_adm", "approved") {
+        Some(a) => a,
+        None => return,
+    };
+    if !make_staff(db, &analyst, "analyst") || !make_staff(db, &admin, "admin") {
+        return;
+    }
+
+    // 1. RBAC estricto: solo admin puede consultar o disparar jobs.
+    let bor_status = http.get("/admin/jobs/status", Some(&borrower.access_token));
+    let ana_status = http.get("/admin/jobs/status", Some(&analyst.access_token));
+    let ana_run = http.post("/admin/jobs/mark-overdue/run", Some(&analyst.access_token), json!({}));
+    let adm_status = http.get("/admin/jobs/status", Some(&admin.access_token));
+
+    // 2. mark-overdue + deduplicacion diaria de alertas.
+    let (over_loan, over_inst, _) = match seed_loan(db, &borrower.profile_id, 15.0) {
+        Some(x) => x,
+        None => return,
+    };
+    db.exec(
+        "UPDATE ubii_installments SET due_date = ((NOW() AT TIME ZONE 'America/Caracas')::date - 3), status = 'due_soon' WHERE id = CAST($1 AS text)::uuid",
+        &[&over_inst.as_str()],
+    );
+    let _job_over_1 = http.post("/admin/jobs/mark-overdue/run", Some(&admin.access_token), json!({}));
+    let job_over_2 = http.post("/admin/jobs/mark-overdue/run", Some(&admin.access_token), json!({}));
+
+    let inst_after_over = db.text(
+        "SELECT status FROM ubii_installments WHERE id = CAST($1 AS text)::uuid",
+        &[&over_inst.as_str()],
+    );
+    let loan_after_over = db.text(
+        "SELECT status FROM ubii_loans WHERE id = CAST($1 AS text)::uuid",
+        &[&over_loan.as_str()],
+    );
+    let over_notifs_2 = job_over_2
+        .json()
+        .get("data")
+        .and_then(|d| d.get("lastResult"))
+        .and_then(|r| r.get("notificationsSent"))
+        .and_then(|n| n.as_i64())
+        .unwrap_or(-1);
+
+    // 3. due-reminders (cuota a vencer en 1 dia) + deduplicacion.
+    let (_rem_loan, rem_inst, _) = match seed_loan(db, &borrower.profile_id, 12.0) {
+        Some(x) => x,
+        None => return,
+    };
+    db.exec(
+        "UPDATE ubii_installments SET due_date = ((NOW() AT TIME ZONE 'America/Caracas')::date + 1), status = 'pending' WHERE id = CAST($1 AS text)::uuid",
+        &[&rem_inst.as_str()],
+    );
+    let job_rem_1 = http.post("/admin/jobs/due-reminders/run", Some(&admin.access_token), json!({}));
+    let job_rem_2 = http.post("/admin/jobs/due-reminders/run", Some(&admin.access_token), json!({}));
+    let rem_notifs_1 = job_rem_1
+        .json()
+        .get("data")
+        .and_then(|d| d.get("lastResult"))
+        .and_then(|r| r.get("notificationsCreated"))
+        .and_then(|n| n.as_i64())
+        .unwrap_or(-1);
+    let rem_notifs_2 = job_rem_2
+        .json()
+        .get("data")
+        .and_then(|d| d.get("lastResult"))
+        .and_then(|r| r.get("notificationsCreated"))
+        .and_then(|n| n.as_i64())
+        .unwrap_or(-1);
+
+    // 4. expire-orders-qr: expira orden Binance y solicitud QR vencidas.
+    let exp_trade = format!("UBII_EXP_JOB_{}", &rand_suffix()[..8]);
+    let exp_req_num = format!("QR-EXP-{}", &rand_suffix()[..8]);
+    db.exec(
+        "INSERT INTO ubii_binance_orders (
+            profile_id, order_type, merchant_trade_no, currency, amount, base_amount_usd,
+            igtf_amount_usd, igtf_rate_percent, fiat_amount_usd, status, expires_at
+         ) VALUES (
+            CAST($1 AS text)::uuid, 'deposit', $2, 'USDT', 10.30, 10.00, 0.30, 3.00, 10.00, 'INITIAL',
+            NOW() - INTERVAL '5 minutes'
+         )",
+        &[&borrower.profile_id.as_str(), &exp_trade.as_str()],
+    );
+    db.exec(
+        "INSERT INTO ubii_payment_requests (
+            request_number, profile_id, amount_usd, amount_ves, bcv_rate, concept, qr_code_data, status, expires_at
+         ) VALUES (
+            $1, CAST($2 AS text)::uuid, 10.00, 458.50, 45.85, 'Test exp', '{\"req\":\"exp\"}', 'pending',
+            NOW() - INTERVAL '5 minutes'
+         )",
+        &[&exp_req_num.as_str(), &borrower.profile_id.as_str()],
+    );
+    let _job_exp = http.post("/admin/jobs/expire-orders-qr/run", Some(&admin.access_token), json!({}));
+    let exp_order_st = db.text(
+        "SELECT status FROM ubii_binance_orders WHERE merchant_trade_no = $1",
+        &[&exp_trade.as_str()],
+    );
+    let exp_qr_st = db.text(
+        "SELECT status FROM ubii_payment_requests WHERE request_number = $1",
+        &[&exp_req_num.as_str()],
+    );
+
+    // 5. cleanup-security-artifacts + refresh-bcv-rate + retry-frappe-sync.
+    let stale_nonce = format!("nonce_stale_{}", &rand_suffix()[..8]);
+    let stale_phone = format!("0424{}", &rand_suffix()[..7]);
+    db.exec(
+        "INSERT INTO ubii_binance_nonces (nonce, merchant_trade_no, seen_at) VALUES ($1, 'EXP', NOW() - INTERVAL '30 minutes')",
+        &[&stale_nonce.as_str()],
+    );
+    db.exec(
+        "INSERT INTO ubii_otp_verifications (identifier, otp_code, verified, expires_at) VALUES ($1, 'hash', false, NOW() - INTERVAL '2 days')",
+        &[&stale_phone.as_str()],
+    );
+    let _job_clean = http.post("/admin/jobs/cleanup-security-artifacts/run", Some(&admin.access_token), json!({}));
+    let nonce_cnt = db.count(
+        "SELECT count(*)::text AS count FROM ubii_binance_nonces WHERE nonce = $1",
+        &[&stale_nonce.as_str()],
+    );
+    let otp_cnt = db.count(
+        "SELECT count(*)::text AS count FROM ubii_otp_verifications WHERE identifier = $1",
+        &[&stale_phone.as_str()],
+    );
+    let job_bcv = http.post("/admin/jobs/refresh-bcv-rate/run", Some(&admin.access_token), json!({}));
+    let job_frappe = http.post("/admin/jobs/retry-frappe-sync/run", Some(&admin.access_token), json!({}));
+
+    let failed = bor_status.status != 403
+        || ana_status.status != 403
+        || ana_run.status != 403
+        || adm_status.status != 200
+        || inst_after_over != "overdue"
+        || loan_after_over != "overdue"
+        || over_notifs_2 != 0
+        || rem_notifs_1 < 1
+        || rem_notifs_2 != 0
+        || exp_order_st != "EXPIRED"
+        || exp_qr_st != "expired"
+        || nonce_cnt != 0
+        || otp_cnt != 0
+        || job_bcv.status != 200
+        || job_frappe.status != 200;
+
+    cases.push(Case {
+        id: "OPS-01",
+        title: "RBAC e idempotencia en cron jobs programados",
+        severity: "ALTA",
+        outcome: if failed { Outcome::Vulnerable } else { Outcome::Blocked },
+        detail: format!(
+            "rbac bor/ana/adm={}/{}/{} | over={}/{} dup={}| rem={}/{} | exp={}/{} | clean nonce/otp={}/{} | bcv/frappe={}/{}",
+            bor_status.status,
+            ana_status.status,
+            adm_status.status,
+            inst_after_over,
+            loan_after_over,
+            over_notifs_2,
+            rem_notifs_1,
+            rem_notifs_2,
+            exp_order_st,
+            exp_qr_st,
+            nonce_cnt,
+            otp_cnt,
+            job_bcv.status,
+            job_frappe.status
+        ),
+    });
+}
+
+fn attack_loan_scope_bank_active_and_comms(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
+    // -----------------------------------------------------------------
+    // 1. LOAN-05: Frontera de cartera e IDOR en endpoints de prestamos
+    // -----------------------------------------------------------------
+    let borrower_a = match create_actor(http, db, "lsc_a", "approved") {
+        Some(a) => a,
+        None => return,
+    };
+    let borrower_b = match create_actor(http, db, "lsc_b", "approved") {
+        Some(a) => a,
+        None => return,
+    };
+    let staff_col1 = match create_actor(http, db, "lsc_c1", "approved") {
+        Some(a) => a,
+        None => return,
+    };
+    let staff_col2 = match create_actor(http, db, "lsc_c2", "approved") {
+        Some(a) => a,
+        None => return,
+    };
+    let staff_adm = match create_actor(http, db, "lsc_adm", "approved") {
+        Some(a) => a,
+        None => return,
+    };
+
+    if !make_staff(db, &staff_col1, "collector")
+        || !make_staff(db, &staff_col2, "collector")
+        || !make_staff(db, &staff_adm, "admin")
+    {
+        return;
+    }
+
+    let col1_staff_id = db.text(
+        "SELECT id::text FROM ubii_staff WHERE auth_user_id = CAST($1 AS text)::uuid",
+        &[&staff_col1.user_id.as_str()],
+    );
+
+    let (loan_a, _, _) = match seed_loan(db, &borrower_a.profile_id, 20.0) {
+        Some(x) => x,
+        None => return,
+    };
+
+    // Imputar el prestamo a col1
+    db.exec(
+        "UPDATE ubii_loans SET staff_id = CAST($1 AS text)::uuid WHERE id = CAST($2 AS text)::uuid",
+        &[&col1_staff_id.as_str(), &loan_a.as_str()],
+    );
+
+    // collector_2 intenta ver la cartera de borrower_a
+    let col2_prof = http.get(
+        &format!("/loans/profile/{}", borrower_a.profile_id),
+        Some(&staff_col2.access_token),
+    );
+    // collector_2 intenta ver el detalle del prestamo loan_a
+    let col2_loan = http.get(
+        &format!("/loans/{}", loan_a),
+        Some(&staff_col2.access_token),
+    );
+    // borrower_b intenta ver la cartera de borrower_a
+    let bor_b_prof = http.get(
+        &format!("/loans/profile/{}", borrower_a.profile_id),
+        Some(&borrower_b.access_token),
+    );
+    // borrower_b intenta ver el detalle de loan_a
+    let bor_b_loan = http.get(
+        &format!("/loans/{}", loan_a),
+        Some(&borrower_b.access_token),
+    );
+    // admin puede ver el detalle
+    let adm_loan = http.get(
+        &format!("/loans/{}", loan_a),
+        Some(&staff_adm.access_token),
+    );
+
+    let loan_scope_vuln = col2_prof.status != 403
+        || col2_loan.status != 403
+        || bor_b_prof.status != 403
+        || bor_b_loan.status != 403
+        || adm_loan.status != 200;
+
+    cases.push(Case {
+        id: "LOAN-05",
+        title: "Frontera de cartera y prevención de IDOR en endpoints de préstamos",
+        severity: "ALTA",
+        outcome: if loan_scope_vuln { Outcome::Vulnerable } else { Outcome::Blocked },
+        detail: format!(
+            "col2_prof={} col2_loan={} bor_b_prof={} bor_b_loan={} adm_loan={}",
+            col2_prof.status, col2_loan.status, bor_b_prof.status, bor_b_loan.status, adm_loan.status
+        ),
+    });
+
+    // -----------------------------------------------------------------
+    // 2. BANK-03: Bloqueo de eliminación de cuenta bancaria con préstamo activo
+    // -----------------------------------------------------------------
+    let bank_num = format!("01020000000{}", rand_suffix());
+    let bank_row = db.query_one(
+        "INSERT INTO ubii_bank_accounts (profile_id, bank_code, bank_name, account_number, account_type, cedula_type, cedula_number, account_holder_name, is_default, is_verified)
+         VALUES (CAST($1 AS text)::uuid, '0102', 'Banco de Venezuela', $2, 'corriente', 'V', '12345678', 'Titular', true, true)
+         RETURNING id::text AS id",
+        &[&borrower_a.profile_id.as_str(), &bank_num.as_str()],
+    );
+    let bank_id = bank_row.and_then(|r| r.get("id").and_then(|v| v.as_str()).map(|s| s.to_string())).unwrap_or_default();
+
+    db.exec(
+        "UPDATE ubii_loans SET bank_account_id = CAST($1 AS text)::uuid WHERE id = CAST($2 AS text)::uuid",
+        &[&bank_id.as_str(), &loan_a.as_str()],
+    );
+
+    let del_bank_resp = http.delete(
+        &format!("/bank-accounts/{}?profileId={}", bank_id, borrower_a.profile_id),
+        Some(&borrower_a.access_token),
+    );
+
+    let bank_count_after = db.count(
+        "SELECT count(*)::text AS count FROM ubii_bank_accounts WHERE id = CAST($1 AS text)::uuid",
+        &[&bank_id.as_str()],
+    );
+
+    let bank_active_vuln = del_bank_resp.status == 200 || bank_count_after == 0;
+
+    cases.push(Case {
+        id: "BANK-03",
+        title: "Bloqueo de eliminación de cuenta bancaria vinculada a crédito activo",
+        severity: "MEDIA",
+        outcome: if bank_active_vuln { Outcome::Vulnerable } else { Outcome::Blocked },
+        detail: format!("del_status={} bank_remaining_count={}", del_bank_resp.status, bank_count_after),
+    });
+
+    // -----------------------------------------------------------------
+    // 3. FRAP-01: RBAC estricto en rutas de sincronización Frappe
+    // -----------------------------------------------------------------
+    let frap_anon = http.post("/frappe/sync-loan", None, json!({"loanNumber": "FAK-01", "customerName": "Test", "amount": 10.0}));
+    let frap_bor = http.post("/frappe/sync-loan", Some(&borrower_a.access_token), json!({"loanNumber": "FAK-01", "customerName": "Test", "amount": 10.0}));
+    let frap_col = http.post("/frappe/sync-loan", Some(&staff_col1.access_token), json!({"loanNumber": "FAK-01", "customerName": "Test", "amount": 10.0}));
+    let frap_stat_bor = http.get("/frappe/status", Some(&borrower_a.access_token));
+
+    let frap_vuln = frap_anon.status == 200 || frap_bor.status == 200 || frap_col.status == 200 || frap_stat_bor.status == 200;
+
+    cases.push(Case {
+        id: "FRAP-01",
+        title: "RBAC y control de acceso estricto en rutas de Frappe Lending",
+        severity: "MEDIA",
+        outcome: if frap_vuln { Outcome::Vulnerable } else { Outcome::Blocked },
+        detail: format!("anon={} bor={} col={} stat_bor={}", frap_anon.status, frap_bor.status, frap_col.status, frap_stat_bor.status),
+    });
+
+    // -----------------------------------------------------------------
+    // 4. EMAIL-01: Control de acceso en endpoints de correo
+    // -----------------------------------------------------------------
+    let em_anon = http.post("/email/test", None, json!({"to": "victim@ubii.dev"}));
+    let em_bor = http.post("/email/test", Some(&borrower_a.access_token), json!({"to": "victim@ubii.dev"}));
+
+    let em_vuln = em_anon.status == 200 || em_bor.status == 200;
+
+    cases.push(Case {
+        id: "EMAIL-01",
+        title: "Control de acceso y protección contra relay en /api/email",
+        severity: "MEDIA",
+        outcome: if em_vuln { Outcome::Vulnerable } else { Outcome::Blocked },
+        detail: format!("anon={} bor={}", em_anon.status, em_bor.status),
+    });
+
+    // -----------------------------------------------------------------
+    // 5. P2P-04: Auto-transferencia P2P por identificador rechazada
+    // -----------------------------------------------------------------
+    let bor_email = borrower_a.email.clone();
+    let p2p_self = http.post(
+        "/p2p/transfer",
+        Some(&borrower_a.access_token),
+        json!({
+            "recipientIdentifier": bor_email,
+            "amountUSD": 5.0,
+            "note": "auto-transferencia"
+        }),
+    );
+
+    let p2p_self_vuln = p2p_self.status == 200;
+
+    cases.push(Case {
+        id: "P2P-04",
+        title: "Auto-transferencia P2P por identificador (email/teléfono) rechazada",
+        severity: "BAJA",
+        outcome: if p2p_self_vuln { Outcome::Vulnerable } else { Outcome::Blocked },
+        detail: format!("p2p_self_status={}", p2p_self.status),
+    });
+}
+
+fn attack_deep_audit_round(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
+    // -----------------------------------------------------------------
+    // 1. PAY-15: Frontera de cartera e IDOR en consulta de pagos
+    // -----------------------------------------------------------------
+    let borrower_a = match create_actor(http, db, "dar_a", "approved") {
+        Some(a) => a,
+        None => return,
+    };
+    let borrower_b = match create_actor(http, db, "dar_b", "approved") {
+        Some(a) => a,
+        None => return,
+    };
+    let staff_col1 = match create_actor(http, db, "dar_c1", "approved") {
+        Some(a) => a,
+        None => return,
+    };
+    let staff_col2 = match create_actor(http, db, "dar_c2", "approved") {
+        Some(a) => a,
+        None => return,
+    };
+    let staff_adm = match create_actor(http, db, "dar_adm", "approved") {
+        Some(a) => a,
+        None => return,
+    };
+
+    if !make_staff(db, &staff_col1, "collector")
+        || !make_staff(db, &staff_col2, "collector")
+        || !make_staff(db, &staff_adm, "admin")
+    {
+        return;
+    }
+
+    let col1_staff_id = db.text(
+        "SELECT id::text FROM ubii_staff WHERE auth_user_id = CAST($1 AS text)::uuid",
+        &[&staff_col1.user_id.as_str()],
+    );
+
+    let (loan_a, inst_a, _) = match seed_loan(db, &borrower_a.profile_id, 25.0) {
+        Some(x) => x,
+        None => return,
+    };
+
+    // Asignar prestamo a col1
+    db.exec(
+        "UPDATE ubii_loans SET staff_id = CAST($1 AS text)::uuid WHERE id = CAST($2 AS text)::uuid",
+        &[&col1_staff_id.as_str(), &loan_a.as_str()],
+    );
+
+    // La referencia debe ser unica por ejecucion: `ubii_payments` tiene un
+    // indice unico por referencia normalizada, asi que una constante
+    // haria fallar la insercion en la segunda corrida (y el caso se
+    // reportaria como vulnerabilidad por un 404 falso).
+    let pay_ref = format!("PAY-15-REF-{}", rand_suffix());
+    let pay_row = db.query_one(
+        "INSERT INTO ubii_payments (loan_id, installment_id, profile_id, payment_method, amount, reference_number, status, bank_origin)
+         VALUES (CAST($1 AS text)::uuid, CAST($2 AS text)::uuid, CAST($3 AS text)::uuid, 'pago_movil', 10.0, $4, 'pending_review', 'Banco de Venezuela')
+         RETURNING id::text AS id",
+        &[&loan_a.as_str(), &inst_a.as_str(), &borrower_a.profile_id.as_str(), &pay_ref.as_str()],
+    );
+    let pay_id = pay_row
+        .and_then(|r| r.get("id").and_then(|v| v.as_str()).map(|s| s.to_string()))
+        .unwrap_or_default();
+
+    // collector 2 intenta ver pagos del prestamo de borrower_a (asignado a col1)
+    let col2_loan_pays = http.get(
+        &format!("/payments/loan/{}", loan_a),
+        Some(&staff_col2.access_token),
+    );
+    // collector 2 intenta ver el pago pay_id
+    let col2_single_pay = http.get(
+        &format!("/payments/{}", pay_id),
+        Some(&staff_col2.access_token),
+    );
+    // borrower_b intenta ver pagos del prestamo de borrower_a
+    let bor_b_loan_pays = http.get(
+        &format!("/payments/loan/{}", loan_a),
+        Some(&borrower_b.access_token),
+    );
+    // borrower_b intenta ver el pago pay_id
+    let bor_b_single_pay = http.get(
+        &format!("/payments/{}", pay_id),
+        Some(&borrower_b.access_token),
+    );
+    // col1 (asignado) puede ver pagos del prestamo
+    let col1_loan_pays = http.get(
+        &format!("/payments/loan/{}", loan_a),
+        Some(&staff_col1.access_token),
+    );
+    // admin puede ver el pago
+    let adm_single_pay = http.get(
+        &format!("/payments/{}", pay_id),
+        Some(&staff_adm.access_token),
+    );
+
+    let pay_scope_vuln = col2_loan_pays.status != 403
+        || col2_single_pay.status != 403
+        || bor_b_loan_pays.status != 403
+        || bor_b_single_pay.status != 403
+        || col1_loan_pays.status != 200
+        || adm_single_pay.status != 200;
+
+    cases.push(Case {
+        id: "PAY-15",
+        title: "Frontera de cartera y prevención de IDOR en consulta de pagos",
+        severity: "ALTA",
+        outcome: if pay_scope_vuln { Outcome::Vulnerable } else { Outcome::Blocked },
+        detail: format!(
+            "col2_lp={} col2_sp={} bor_b_lp={} bor_b_sp={} col1_lp={} adm_sp={}",
+            col2_loan_pays.status, col2_single_pay.status, bor_b_loan_pays.status, bor_b_single_pay.status, col1_loan_pays.status, adm_single_pay.status
+        ),
+    });
+
+    // -----------------------------------------------------------------
+    // 2. BCV-01: Inviolabilidad y límites racionales en tasa BCV
+    // -----------------------------------------------------------------
+    let bcv_resp = http.get("/bcv/rate", None);
+    let bcv_json = bcv_resp.json();
+    let bcv_rate = bcv_json.get("rate").and_then(|v| v.as_f64()).unwrap_or(0.0);
+
+    let igtf_resp = http.post(
+        "/bcv/calculate-igtf",
+        None,
+        json!({
+            "amountUSD": 100.0,
+            "paymentMethod": "binance_usdt"
+        }),
+    );
+    let igtf_json = igtf_resp.json();
+    let igtf_rate_val = igtf_json.get("igtfPercentage").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let igtf_usd = igtf_json.get("igtfAmountUSD").and_then(|v| v.as_f64()).unwrap_or(0.0);
+
+    let bcv_vuln = bcv_resp.status != 200
+        || bcv_rate <= 0.0
+        || bcv_rate > 1_000_000.0
+        || igtf_resp.status != 200
+        || (igtf_usd - 3.0).abs() > 0.01;
+
+    cases.push(Case {
+        id: "BCV-01",
+        title: "Integridad de cotización BCV y cálculo transparente de IGTF",
+        severity: "ALTA",
+        outcome: if bcv_vuln { Outcome::Vulnerable } else { Outcome::Blocked },
+        detail: format!(
+            "bcv_status={} rate={} igtf_status={} igtf_pct={} igtf_usd={}",
+            bcv_resp.status, bcv_rate, igtf_resp.status, igtf_rate_val, igtf_usd
+        ),
+    });
+
+    // -----------------------------------------------------------------
+    // 3. QR-01: Prevención de auto-liquidación y expiración en cobro QR
+    // -----------------------------------------------------------------
+    db.exec(
+        "UPDATE ubii_credit_lines SET wallet_balance = 50.0, status = 'active' WHERE profile_id = CAST($1 AS text)::uuid",
+        &[&borrower_b.profile_id.as_str()],
+    );
+    db.exec(
+        "UPDATE ubii_credit_lines SET wallet_balance = 50.0, status = 'active' WHERE profile_id = CAST($1 AS text)::uuid",
+        &[&borrower_a.profile_id.as_str()],
+    );
+
+    let qr_create = http.post(
+        "/p2p/qr/create",
+        Some(&borrower_a.access_token),
+        json!({
+            "amountUSD": 10.0,
+            "concept": "Pago QR Adversarial",
+            "expiresInMinutes": 30
+        }),
+    );
+    let qr_json = qr_create.json();
+    let request_id = qr_json
+        .get("data")
+        .and_then(|d| d.get("id"))
+        .or_else(|| qr_json.get("id"))
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
+
+    // borrower_a intenta auto-pagarse su propio QR
+    let self_fulfill = http.post(
+        "/p2p/qr/fulfill",
+        Some(&borrower_a.access_token),
+        json!({
+            "requestId": request_id
+        }),
+    );
+
+    // Forzar expiracion en base de datos y que borrower_b intente pagar
+    db.exec(
+        "UPDATE ubii_payment_requests SET expires_at = NOW() - INTERVAL '5 minutes' WHERE id = CAST($1 AS text)::uuid",
+        &[&request_id.as_str()],
+    );
+
+    let expired_fulfill = http.post(
+        "/p2p/qr/fulfill",
+        Some(&borrower_b.access_token),
+        json!({
+            "requestId": request_id
+        }),
+    );
+
+    let qr_vuln = self_fulfill.status == 200 || expired_fulfill.status == 200;
+
+    cases.push(Case {
+        id: "QR-01",
+        title: "Prevención de auto-liquidación y rechazo de QR expirado en P2P",
+        severity: "ALTA",
+        outcome: if qr_vuln { Outcome::Vulnerable } else { Outcome::Blocked },
+        detail: format!(
+            "create_st={} self_fulfill_st={} expired_fulfill_st={}",
+            qr_create.status, self_fulfill.status, expired_fulfill.status
+        ),
+    });
+
+    // -----------------------------------------------------------------
+    // 4. NOTIF-02: Validación de carga útil y prevención de spoofing
+    // -----------------------------------------------------------------
+    let long_title = "A".repeat(300);
+    let long_msg = "M".repeat(3000);
+
+    let notif_bomb = http.post(
+        "/notifications/send",
+        Some(&borrower_a.access_token),
+        json!({
+            "profileId": borrower_a.profile_id,
+            "title": long_title,
+            "message": long_msg
+        }),
+    );
+
+    let fake_title = format!("SPOOF-{}", rand_suffix());
+    let notif_spoof = http.post(
+        "/notifications/send",
+        Some(&borrower_a.access_token),
+        json!({
+            "profileId": borrower_b.profile_id,
+            "title": fake_title,
+            "message": "Notificacion falsificada"
+        }),
+    );
+
+    let spoof_count = db.count(
+        "SELECT count(*)::text AS count FROM ubii_notifications WHERE profile_id = CAST($1 AS text)::uuid AND title = $2",
+        &[&borrower_b.profile_id.as_str(), &fake_title.as_str()],
+    );
+
+    let notif_col = http.post(
+        "/notifications/send",
+        Some(&staff_col1.access_token),
+        json!({
+            "profileId": borrower_b.profile_id,
+            "title": "Aviso Staff No Autorizado",
+            "message": "Debe pagar de inmediato"
+        }),
+    );
+
+    let notif_vuln = notif_bomb.status != 400 || spoof_count > 0 || notif_col.status != 403;
+
+    cases.push(Case {
+        id: "NOTIF-02",
+        title: "Validación de longitud, blindaje contra flooding y anti-spoofing en notificaciones",
+        severity: "MEDIA",
+        outcome: if notif_vuln { Outcome::Vulnerable } else { Outcome::Blocked },
+        detail: format!(
+            "bomb_st={} spoof_st={} spoof_in_target_count={} col_st={}",
+            notif_bomb.status, notif_spoof.status, spoof_count, notif_col.status
+        ),
+    });
+}
+
+fn attack_patch_quality_round(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
+    // -----------------------------------------------------------------
+    // 1. STAFF-02: Supervisor/Admin en /staff/borrowers y aislamiento por staff_id
+    // -----------------------------------------------------------------
+    let bor_a = match create_actor(http, db, "pqr_bor", "approved") {
+        Some(a) => a,
+        None => return,
+    };
+    let col1 = match create_actor(http, db, "pqr_c1", "approved") {
+        Some(a) => a,
+        None => return,
+    };
+    let col2 = match create_actor(http, db, "pqr_c2", "approved") {
+        Some(a) => a,
+        None => return,
+    };
+    let col3 = match create_actor(http, db, "pqr_c3", "approved") {
+        Some(a) => a,
+        None => return,
+    };
+    let adm = match create_actor(http, db, "pqr_adm", "approved") {
+        Some(a) => a,
+        None => return,
+    };
+
+    if !make_staff(db, &col1, "collector")
+        || !make_staff(db, &col2, "collector")
+        || !make_staff(db, &col3, "collector")
+        || !make_staff(db, &adm, "admin")
+    {
+        return;
+    }
+
+    let col1_sid = db.text(
+        "SELECT id::text FROM ubii_staff WHERE auth_user_id = CAST($1 AS text)::uuid",
+        &[&col1.user_id.as_str()],
+    );
+    let col2_sid = db.text(
+        "SELECT id::text FROM ubii_staff WHERE auth_user_id = CAST($1 AS text)::uuid",
+        &[&col2.user_id.as_str()],
+    );
+
+    let (loan1, _, _) = match seed_loan(db, &bor_a.profile_id, 20.0) {
+        Some(x) => x,
+        None => return,
+    };
+    let (loan2, _, _) = match seed_loan(db, &bor_a.profile_id, 30.0) {
+        Some(x) => x,
+        None => return,
+    };
+
+    db.exec(
+        "UPDATE ubii_loans SET staff_id = CAST($1 AS text)::uuid WHERE id = CAST($2 AS text)::uuid",
+        &[&col1_sid.as_str(), &loan1.as_str()],
+    );
+    db.exec(
+        "UPDATE ubii_loans SET staff_id = CAST($1 AS text)::uuid WHERE id = CAST($2 AS text)::uuid",
+        &[&col2_sid.as_str(), &loan2.as_str()],
+    );
+
+    let adm_list = http.get(
+        &format!("/staff/borrowers?search={}", bor_a.email),
+        Some(&adm.access_token),
+    );
+    let adm_list_count = adm_list
+        .json()
+        .get("count")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
+
+    let adm_detail = http.get(
+        &format!("/staff/borrowers/{}", bor_a.profile_id),
+        Some(&adm.access_token),
+    );
+
+    let col1_detail = http.get(
+        &format!("/staff/borrowers/{}", bor_a.profile_id),
+        Some(&col1.access_token),
+    );
+    let col1_loans_count = col1_detail
+        .json()
+        .get("data")
+        .and_then(|d| d.get("loans"))
+        .and_then(|l| l.as_array())
+        .map(|a| a.len())
+        .unwrap_or(0);
+
+    let col3_detail = http.get(
+        &format!("/staff/borrowers/{}", bor_a.profile_id),
+        Some(&col3.access_token),
+    );
+
+    let staff_vuln = adm_list.status != 200
+        || adm_list_count < 1
+        || adm_detail.status != 200
+        || col1_detail.status != 200
+        || col1_loans_count != 1
+        || col3_detail.status != 403;
+
+    cases.push(Case {
+        id: "STAFF-02",
+        title: "Autorización de admin/supervisor en /staff/borrowers y aislamiento de cartera",
+        severity: "CRITICA",
+        outcome: if staff_vuln { Outcome::Vulnerable } else { Outcome::Blocked },
+        detail: format!(
+            "adm_list={}(cnt={}) adm_det={} col1_det={}(loans={}) col3_det={}",
+            adm_list.status, adm_list_count, adm_detail.status, col1_detail.status, col1_loans_count, col3_detail.status
+        ),
+    });
+
+    // -----------------------------------------------------------------
+    // 2. AUTH-02: Bloqueo de registro usando OTP de correo para telefono ajeno
+    // -----------------------------------------------------------------
+    let otp_email = format!("adv_email_otp_{}@ubii.dev", rand_suffix());
+    let unverified_phone = format!("0414{}", &rand_suffix()[..7]);
+
+    let send_em = http.post("/auth/send-otp", None, json!({ "identifier": otp_email }));
+    let code = send_em
+        .json()
+        .get("code")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let verify_em = http.post(
+        "/auth/verify-otp",
+        None,
+        json!({ "identifier": otp_email, "code": code }),
+    );
+
+    let reg_bypass = http.post(
+        "/auth/register",
+        None,
+        json!({
+            "cedulaType": "V",
+            "cedulaNumber": &rand_suffix()[..8],
+            "firstName": "Bypass",
+            "lastName": "Phone",
+            "phone": unverified_phone,
+            "email": otp_email,
+            "password": "Adversarial!2026"
+        }),
+    );
+
+    let auth_vuln = reg_bypass.status < 400;
+
+    cases.push(Case {
+        id: "AUTH-02",
+        title: "Bloqueo de registro con OTP de correo suplantando verificación telefónica",
+        severity: "ALTA",
+        outcome: if auth_vuln { Outcome::Vulnerable } else { Outcome::Blocked },
+        detail: format!(
+            "send_em={} verify_em={} reg_bypass={}",
+            send_em.status, verify_em.status, reg_bypass.status
+        ),
+    });
+
+    // -----------------------------------------------------------------
+    // 3. SOD-02: Segregacion de funciones KYC + validacion QR/Notif XSS URI
+    // -----------------------------------------------------------------
+    let dual = match create_actor(http, db, "pqr_dual", "pending_review") {
+        Some(a) => a,
+        None => return,
+    };
+    if !make_staff(db, &dual, "admin") {
+        return;
+    }
+
+    let self_kyc_app = http.post(
+        "/admin/kyc/approve",
+        Some(&dual.access_token),
+        json!({ "profileId": dual.profile_id }),
+    );
+    let self_kyc_rej = http.post(
+        "/admin/kyc/reject",
+        Some(&dual.access_token),
+        json!({ "profileId": dual.profile_id, "reason": "self test" }),
+    );
+    let notif_js_url = http.post(
+        "/notifications/send",
+        Some(&bor_a.access_token),
+        json!({
+            "profileId": bor_a.profile_id,
+            "title": "Test URL",
+            "message": "Link malicioso",
+            "actionUrl": "javascript:alert(1)"
+        }),
+    );
+    let qr_overflow = http.post(
+        "/p2p/qr/create",
+        Some(&bor_a.access_token),
+        json!({
+            "amountUSD": 10.0,
+            "concept": "Overflow test",
+            "expiresInMinutes": 999999999
+        }),
+    );
+
+    let sod_vuln = self_kyc_app.status != 403
+        || self_kyc_rej.status != 403
+        || notif_js_url.status != 400
+        || qr_overflow.status != 400;
+
+    cases.push(Case {
+        id: "SOD-02",
+        title: "Segregación de funciones en KYC y rechazo de URI maliciosa / overflow QR",
+        severity: "ALTA",
+        outcome: if sod_vuln { Outcome::Vulnerable } else { Outcome::Blocked },
+        detail: format!(
+            "self_app={} self_rej={} notif_js={} qr_ovf={}",
+            self_kyc_app.status, self_kyc_rej.status, notif_js_url.status, qr_overflow.status
+        ),
+    });
+
+    // -----------------------------------------------------------------
+    // 4. BCV-02: Refresco forzado de tasa BCV via job administrativo
+    // -----------------------------------------------------------------
+    let _warm = http.get("/bcv/rate", None);
+    let job_bcv = http.post("/admin/jobs/refresh-bcv-rate/run", Some(&adm.access_token), json!({}));
+    let from_cache = job_bcv
+        .json()
+        .get("data")
+        .and_then(|d| d.get("lastResult"))
+        .and_then(|r| r.get("fromCache"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+
+    let bcv_job_vuln = job_bcv.status != 200 || from_cache;
+
+    cases.push(Case {
+        id: "BCV-02",
+        title: "Refresco forzado de tasa BCV en job administrativo sin atraparse en caché",
+        severity: "ALTA",
+        outcome: if bcv_job_vuln { Outcome::Vulnerable } else { Outcome::Blocked },
+        detail: format!("job_status={} fromCache={}", job_bcv.status, from_cache),
+    });
+}
+
+// =====================================================================
+// PERMISOS GRANULARES POR PERSONA
+// =====================================================================
+
+/// PERM-01: la mesa de control KYC la puede operar mas de una persona.
+///
+/// El oficial de KYC (rol `kyc_officer`) entra a la mesa SIN ser admin:
+/// ve la bandeja de identidad, aprueba, y no toca ni la conciliacion de
+/// pagos ni la cartera. En cuanto el admin le revoca `kyc.approve` a ESE
+/// usuario, su approve debe caerse a 403: el permiso se resuelve por
+/// persona, no por rol.
+///
+/// Tambien comprueba que un oficial de KYC NO hereda los permisos del
+/// admin: sin `payments.pending.read` ni `staff.portfolio`.
+fn attack_permission_granularity(http: &Http, db: &mut Db, cases: &mut Vec<Case>) {
+    let title = "mesa KYC operada por rol propio y permisos granulares por persona";
+    let severity = "ALTA";
+
+    let borrower = match create_actor(http, db, "pkyp", "pending_review") {
+        Some(a) => a,
+        None => {
+            skip(&mut *cases, "PERM-01", title, severity,
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into());
+            return;
+        }
+    };
+    let borrower2 = match create_actor(http, db, "pkyp2", "pending_review") {
+        Some(a) => a,
+        None => {
+            skip(&mut *cases, "PERM-01", title, severity,
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into());
+            return;
+        }
+    };
+    let officer = match create_actor(http, db, "pkof", "approved") {
+        Some(a) => a,
+        None => {
+            skip(&mut *cases, "PERM-01", title, severity,
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into());
+            return;
+        }
+    };
+    let admin = match create_actor(http, db, "pkad", "approved") {
+        Some(a) => a,
+        None => {
+            skip(&mut *cases, "PERM-01", title, severity,
+                "No se pudo preparar el escenario de prueba (alta de actor o semilla de credito).".into());
+            return;
+        }
+    };
+
+    if !make_staff(db, &officer, "kyc_officer") || !make_staff(db, &admin, "admin") {
+        skip(&mut *cases, "PERM-01", title, severity,
+            "No se pudo registrar al personal de prueba.".into());
+        return;
+    }
+
+    // 1. El oficial entra a la mesa de KYC y solo en la mesa de KYC.
+    let pending = http.get("/admin/kyc/pending", Some(&officer.access_token));
+    let payments = http.get("/admin/payments/pending", Some(&officer.access_token));
+    let portfolio = http.get("/staff/portfolio", Some(&officer.access_token));
+
+    // 2. Aprueba una identidad pendiente de verdad.
+    let approve = http.post(
+        "/admin/kyc/approve",
+        Some(&officer.access_token),
+        json!({ "profileId": borrower.profile_id, "notes": "Aprobado por el oficial de KYC" }),
+    );
+    let kyc_status = db.text(
+        "SELECT kyc_status FROM ubii_profiles WHERE id = CAST($1 AS text)::uuid",
+        &[&borrower.profile_id.as_str()],
+    );
+
+    // 3. El admin le revoca `kyc.approve` a ESTA persona.
+    let staff_id = db.text(
+        "SELECT id::text FROM ubii_staff WHERE email = $1",
+        &[&officer.email.as_str()],
+    );
+    let revoke = http.post(
+        &format!("/admin/staff/{}/permissions", staff_id),
+        Some(&admin.access_token),
+        json!({ "permission": "kyc.approve", "effect": "revoke" }),
+    );
+
+    // 4. Con el permiso revocado, el approve ya no debe pasar.
+    let approve2 = http.post(
+        "/admin/kyc/approve",
+        Some(&officer.access_token),
+        json!({ "profileId": borrower2.profile_id, "notes": "Intento tras el veto" }),
+    );
+    let kyc_status2 = db.text(
+        "SELECT kyc_status FROM ubii_profiles WHERE id = CAST($1 AS text)::uuid",
+        &[&borrower2.profile_id.as_str()],
+    );
+
+    // Se espera que el oficial APROBE (2xx) y que el revoke tambien, y que
+    // tras el veto el approve caiga en 403 sin efecto en la base.
+    let exploited = pending.status != 200
+        || payments.status != 403
+        || portfolio.status != 403
+        || approve.status >= 400
+        || kyc_status != "approved"
+        || revoke.status >= 400
+        || approve2.status != 403
+        || kyc_status2 == "approved";
+
+    if std::env::var("UBII_DEBUG").is_ok() {
+        eprintln!(
+            "[DEBUG PERM-01] pending={} pagos={} cartera={} approve={} kyc1={:?} revoke={} approve2={} kyc2={:?}",
+            pending.status, payments.status, portfolio.status, approve.status, kyc_status,
+            revoke.status, approve2.status, kyc_status2
+        );
+    }
+
+    cases.push(Case {
+        id: "PERM-01",
+        title,
+        severity,
+        outcome: if exploited { Outcome::Vulnerable } else { Outcome::Blocked },
+        detail: format!(
+            "pending HTTP {} | pagos HTTP {} | cartera HTTP {} | approve HTTP {} (kyc={}) | revoke HTTP {} | approve tras veto HTTP {} (kyc={})",
+            pending.status,
+            payments.status,
+            portfolio.status,
+            approve.status,
+            kyc_status,
+            revoke.status,
+            approve2.status,
+            kyc_status2
+        ),
+    });
+}
+
 fn main() {
     let cfg = Config::from_env();
     let http = Http {
@@ -2445,6 +4262,8 @@ fn main() {
     println!("\n-> Ataques de control de acceso...");
     attack_no_auth(&http, &mut db, &mut cases);
     attack_caller_identity(&http, &mut db, &mut cases);
+    attack_postgrest_rls_and_collector_gates(&http, &mut db, &mut cases);
+    attack_permission_granularity(&http, &mut db, &mut cases);
 
     println!("-> Ataques al flujo de PAGO...");
     attack_payment_idor_report(&http, &mut db, &mut cases);
@@ -2455,6 +4274,10 @@ fn main() {
     attack_p2p_sender_forgery(&http, &mut db, &mut cases);
     attack_partial_payment(&http, &mut db, &mut cases);
     attack_field_collection(&http, &mut db, &mut cases);
+    attack_field_collection_idempotency_and_scope(&http, &mut db, &mut cases);
+    attack_payment_tolerance_overdue_and_ref_norm(&http, &mut db, &mut cases);
+    attack_portal_idor_and_loan_term_validation(&http, &mut db, &mut cases);
+    attack_binance_partial_and_reject_approved(&http, &mut db, &mut cases);
     attack_notification_idor(&http, &mut db, &mut cases);
     attack_bank_account_idor(&http, &mut db, &mut cases);
 
@@ -2467,11 +4290,18 @@ fn main() {
     attack_dashboard_idor(&http, &mut db, &mut cases);
     attack_otp_bruteforce(&http, &mut db, &mut cases);
     attack_kyc_photo_bomb(&http, &mut db, &mut cases);
+    attack_kyc_resubmit_after_approval(&http, &mut db, &mut cases);
+    attack_kyc_reject_approved_and_collector(&http, &mut db, &mut cases);
+    attack_kyc_svg_and_register_otp_bypass(&http, &mut db, &mut cases);
 
     println!("-> Ataques de inyeccion y concurrencia...");
     attack_sql_injection(&http, &mut db, &mut cases);
     attack_mass_assignment(&http, &mut db, &mut cases);
     attack_concurrent_double_spend(&http, &mut db, &mut cases);
+    attack_cron_jobs_and_rbac(&http, &mut db, &mut cases);
+    attack_loan_scope_bank_active_and_comms(&http, &mut db, &mut cases);
+    attack_deep_audit_round(&http, &mut db, &mut cases);
+    attack_patch_quality_round(&http, &mut db, &mut cases);
 
     print_report(&cases);
 

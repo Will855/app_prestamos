@@ -224,8 +224,8 @@ export function AuthScreen({ onSuccess, onExploreDemo }: AuthScreenProps) {
       return;
     }
 
-    if (password.length < 6) {
-      setErrorMessage('La contraseña debe tener al menos 6 caracteres.');
+    if (password.length < 8) {
+      setErrorMessage('La contraseña debe tener al menos 8 caracteres.');
       return;
     }
 
@@ -265,6 +265,7 @@ export function AuthScreen({ onSuccess, onExploreDemo }: AuthScreenProps) {
         birthDate: birthDate || undefined,
         deviceFingerprint,
         ipAddress,
+        termsAccepted,
       };
 
       const result = await authService.register(payload);
@@ -345,7 +346,7 @@ export function AuthScreen({ onSuccess, onExploreDemo }: AuthScreenProps) {
         return;
       }
     }
-    onExploreDemo();
+    setErrorMessage('No se pudo cargar tu cuenta recién creada. Inicia sesión con tu correo y contraseña.');
   };
 
   const formatCountdown = (seconds: number) => {

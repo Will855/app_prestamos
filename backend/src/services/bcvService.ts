@@ -15,7 +15,7 @@ export const bcvService = {
   /**
    * Obtener cotización oficial BCV (USD/VES) con caché en memoria y fallback dinámico.
    */
-  async getBcvRate(): Promise<{
+  async getBcvRate(forceRefresh: boolean = false): Promise<{
     rate: number;
     currency: string;
     source: string;
@@ -25,8 +25,8 @@ export const bcvService = {
     const now = Date.now();
     const cacheTtlMs = config.bcv.cacheTtlSeconds * 1000;
 
-    // Check memory cache
-    if (cachedRate && now - cachedRate.timestamp < cacheTtlMs) {
+    // Check memory cache unless an explicit refresh is requested (e.g. scheduled/manual job)
+    if (!forceRefresh && cachedRate && now - cachedRate.timestamp < cacheTtlMs) {
       return {
         rate: cachedRate.rate,
         currency: 'USD/VES',
@@ -42,7 +42,13 @@ export const bcvService = {
         timeout: 3500,
       });
 
-      if (response.data && response.data.promedio && typeof response.data.promedio === 'number') {
+      if (
+        response.data &&
+        typeof response.data.promedio === 'number' &&
+        Number.isFinite(response.data.promedio) &&
+        response.data.promedio > 0 &&
+        response.data.promedio < 1_000_000
+      ) {
         const rate = response.data.promedio;
         const lastUpdated = response.data.fechaActualizacion || new Date().toISOString();
 
@@ -52,6 +58,16 @@ export const bcvService = {
           lastUpdated,
           timestamp: now,
         };
+
+        // Mantener sincronizada la tasa BCV en ubii_system_settings para RPCs SQL (P2P / QR).
+        await pool
+          .query(
+            `INSERT INTO public.ubii_system_settings (key, value, description)
+             VALUES ('bcv_rate', to_jsonb($1::numeric), 'Tasa oficial BCV USD/VES')
+             ON CONFLICT (key) DO UPDATE SET value = to_jsonb($1::numeric), updated_at = NOW()`,
+            [rate]
+          )
+          .catch(() => {});
 
         return {
           rate,
@@ -77,7 +93,14 @@ export const bcvService = {
     }
 
     // Default emergency fallback
-    const fallbackRate = config.bcv.fallbackRate || 896.12;
+    const configuredFallback = config.bcv.fallbackRate;
+    const fallbackRate =
+      typeof configuredFallback === 'number' &&
+      Number.isFinite(configuredFallback) &&
+      configuredFallback > 0 &&
+      configuredFallback < 1_000_000
+        ? configuredFallback
+        : 896.12;
     const fallbackDate = new Date().toISOString();
 
     cachedRate = {

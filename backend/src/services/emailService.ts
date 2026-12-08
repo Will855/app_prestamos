@@ -1,6 +1,15 @@
 import nodemailer from 'nodemailer';
 import { config } from '../config/env.js';
 
+export function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 let transporter: nodemailer.Transporter | null = null;
 
 function getTransporter(): nodemailer.Transporter {
@@ -28,7 +37,7 @@ function buildUbiiEmailHtml(title: string, subtitle: string, contentHtml: string
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${title}</title>
+  <title>${escapeHtml(title)}</title>
   <style>
     body {
       margin: 0;
@@ -155,7 +164,7 @@ function buildUbiiEmailHtml(title: string, subtitle: string, contentHtml: string
   <div class="wrapper">
     <div class="header">
       <h1 class="brand">Ubii Lending</h1>
-      <div class="header-sub">${subtitle}</div>
+      <div class="header-sub">${escapeHtml(subtitle)}</div>
     </div>
     <div class="content">
       ${contentHtml}
@@ -175,11 +184,12 @@ export const emailService = {
    * 1. Plantilla de Bienvenida
    */
   async sendWelcomeEmail(to: string, fullName: string, tierLimit: number = 50.0) {
+    const safeName = escapeHtml(fullName);
     const subject = `⚡ ¡Bienvenido a Ubii, ${fullName}! Tu línea Semilla está lista`;
     const content = `
       <div style="text-align: center; margin-bottom: 24px;">
         <span class="badge badge-purple">Bienvenido a la comunidad</span>
-        <h2 style="color: #FFFFFF; font-size: 22px; margin: 12px 0 6px 0;">¡Hola ${fullName}!</h2>
+        <h2 style="color: #FFFFFF; font-size: 22px; margin: 12px 0 6px 0;">¡Hola ${safeName}!</h2>
         <p style="color: #94A3B8; font-size: 14px; margin: 0;">Tu cuenta de crédito digital Ubii ha sido creada exitosamente.</p>
       </div>
 
@@ -208,7 +218,7 @@ export const emailService = {
         </div>
       </div>
 
-      <a href="http://localhost:5173" class="btn">Entrar a mi Cuenta Ubii</a>
+      <a href="${config.appPublicUrl}" class="btn">Entrar a mi Cuenta Ubii</a>
     `;
 
     return this.sendMail(to, subject, buildUbiiEmailHtml('Bienvenido a Ubii', 'Crédito Digital Inmediato', content));
@@ -218,11 +228,12 @@ export const emailService = {
    * 2. Plantilla de Verificación KYC Aprobada
    */
   async sendKycApprovedEmail(to: string, fullName: string, limit: number = 50.0) {
+    const safeName = escapeHtml(fullName);
     const subject = `🎉 ¡Identidad Verificada! Tu línea de $${limit.toFixed(2)} USD está activa`;
     const content = `
       <div style="text-align: center; margin-bottom: 24px;">
         <span class="badge badge-emerald">KYC Aprobado al 100%</span>
-        <h2 style="color: #FFFFFF; font-size: 22px; margin: 12px 0 6px 0;">¡Felicidades, ${fullName}!</h2>
+        <h2 style="color: #FFFFFF; font-size: 22px; margin: 12px 0 6px 0;">¡Felicidades, ${safeName}!</h2>
         <p style="color: #94A3B8; font-size: 14px; margin: 0;">Nuestra mesa de control y cumplimiento ha validado exitosamente tu documento y prueba de vida.</p>
       </div>
 
@@ -247,7 +258,7 @@ export const emailService = {
         </div>
       </div>
 
-      <a href="http://localhost:5173" class="btn">Solicitar Crédito Ahora</a>
+      <a href="${config.appPublicUrl}" class="btn">Solicitar Crédito Ahora</a>
     `;
 
     return this.sendMail(to, subject, buildUbiiEmailHtml('Identidad Aprobada', 'Mesa de Control Ubii', content));
@@ -257,17 +268,19 @@ export const emailService = {
    * 2.b Plantilla de Verificación KYC Requerida / Rechazada
    */
   async sendKycRejectedEmail(to: string, fullName: string, reason: string) {
+    const safeName = escapeHtml(fullName);
+    const safeReason = escapeHtml(reason);
     const subject = `⚠️ Actualización sobre tu verificación de identidad Ubii`;
     const content = `
       <div style="text-align: center; margin-bottom: 24px;">
         <span class="badge badge-amber">Acción Requerida</span>
-        <h2 style="color: #FFFFFF; font-size: 22px; margin: 12px 0 6px 0;">Estimado(a) ${fullName}</h2>
+        <h2 style="color: #FFFFFF; font-size: 22px; margin: 12px 0 6px 0;">Estimado(a) ${safeName}</h2>
         <p style="color: #94A3B8; font-size: 14px; margin: 0;">Tu solicitud de verificación requiere una nueva captura de documentos por la siguiente razón:</p>
       </div>
 
       <div class="card" style="border-color: rgba(245, 158, 11, 0.4); background-color: rgba(245, 158, 11, 0.05);">
         <span style="color: #FBBF24; font-size: 12px; font-weight: 700; text-transform: uppercase;">Motivo de Revisión</span>
-        <p style="color: #FFFFFF; font-size: 14px; margin: 8px 0 0 0; line-height: 1.5;">${reason}</p>
+        <p style="color: #FFFFFF; font-size: 14px; margin: 8px 0 0 0; line-height: 1.5;">${safeReason}</p>
       </div>
 
       <div style="margin: 20px 0; font-size: 13px; color: #94A3B8;">
@@ -278,7 +291,7 @@ export const emailService = {
         </ul>
       </div>
 
-      <a href="http://localhost:5173" class="btn">Reintentar Verificación</a>
+      <a href="${config.appPublicUrl}" class="btn">Reintentar Verificación</a>
     `;
 
     return this.sendMail(to, subject, buildUbiiEmailHtml('Verificación Pendiente', 'Mesa de Control Ubii', content));
@@ -308,7 +321,7 @@ export const emailService = {
       <div class="card">
         <div class="row">
           <span class="row-label">Número de Préstamo</span>
-          <span class="row-val" style="color: #00F0FF;">${loanNumber}</span>
+          <span class="row-val" style="color: #00F0FF;">${escapeHtml(loanNumber)}</span>
         </div>
         <div class="row">
           <span class="row-label">Monto Aprobado (USD)</span>
@@ -336,7 +349,7 @@ export const emailService = {
         Recuerda que cada pago puntual aumenta tu racha y desbloquea el siguiente nivel de cupo.
       </p>
 
-      <a href="http://localhost:5173" class="btn">Ver Cronograma de Pagos</a>
+      <a href="${config.appPublicUrl}" class="btn">Ver Cronograma de Pagos</a>
     `;
 
     return this.sendMail(to, subject, buildUbiiEmailHtml('Comprobante de Crédito', 'Desembolso Inmediato', content));
@@ -356,11 +369,13 @@ export const emailService = {
     newScore: number,
     remainingBalanceUSD: number
   ) {
+    const safeName = escapeHtml(fullName);
+    const safeRef = escapeHtml(referenceNumber);
     const subject = `✅ Recibo de Pago Cuota #${installmentNumber}: Ref ${referenceNumber}`;
     const content = `
       <div style="text-align: center; margin-bottom: 24px;">
         <span class="badge badge-emerald">Pago Conciliado con Éxito</span>
-        <h2 style="color: #FFFFFF; font-size: 22px; margin: 12px 0 6px 0;">¡Gracias por tu pago, ${fullName}!</h2>
+        <h2 style="color: #FFFFFF; font-size: 22px; margin: 12px 0 6px 0;">¡Gracias por tu pago, ${safeName}!</h2>
         <p style="color: #94A3B8; font-size: 14px; margin: 0;">Tu cuota ha sido procesada y acreditada a tu historial.</p>
       </div>
 
@@ -373,7 +388,7 @@ export const emailService = {
       <div class="card">
         <div class="row">
           <span class="row-label">Número de Referencia</span>
-          <span class="row-val">${referenceNumber}</span>
+          <span class="row-val">${safeRef}</span>
         </div>
         <div class="row">
           <span class="row-label">Saldo Pendiente del Préstamo</span>
@@ -389,7 +404,7 @@ export const emailService = {
         </div>
       </div>
 
-      <a href="http://localhost:5173" class="btn">Abrir Ubii App</a>
+      <a href="${config.appPublicUrl}" class="btn">Abrir Ubii App</a>
     `;
 
     return this.sendMail(to, subject, buildUbiiEmailHtml('Recibo de Pago', 'Comprobante Digital Ubii', content));
@@ -406,11 +421,13 @@ export const emailService = {
     dueDate: string,
     streak: number
   ) {
+    const safeName = escapeHtml(fullName);
+    const safeDueDate = escapeHtml(dueDate);
     const subject = `⏰ Recordatorio: Tu cuota #${installmentNumber} de $${amountUSD.toFixed(2)} USD vence pronto`;
     const content = `
       <div style="text-align: center; margin-bottom: 24px;">
         <span class="badge badge-amber">Recordatorio de Pago</span>
-        <h2 style="color: #FFFFFF; font-size: 22px; margin: 12px 0 6px 0;">Hola, ${fullName}</h2>
+        <h2 style="color: #FFFFFF; font-size: 22px; margin: 12px 0 6px 0;">Hola, ${safeName}</h2>
         <p style="color: #94A3B8; font-size: 14px; margin: 0;">Tu próxima cuota de crédito está próxima a su fecha de vencimiento.</p>
       </div>
 
@@ -418,7 +435,7 @@ export const emailService = {
         <span style="color: #94A3B8; font-size: 12px; text-transform: uppercase;">Monto de la Cuota</span>
         <div class="amount" style="color: #FBBF24;">$${amountUSD.toFixed(2)} USD</div>
         <div style="color: #FFFFFF; font-weight: 700; font-size: 14px; margin-top: 4px;">
-          Fecha Límite: <span style="color: #00F0FF;">${dueDate}</span>
+          Fecha Límite: <span style="color: #00F0FF;">${safeDueDate}</span>
         </div>
       </div>
 
@@ -432,7 +449,7 @@ export const emailService = {
         Puedes pagar en segundos con <strong>Pago Móvil</strong> o <strong>Binance Pay</strong>.
       </div>
 
-      <a href="http://localhost:5173" class="btn">Pagar Cuota Ahora</a>
+      <a href="${config.appPublicUrl}" class="btn">Pagar Cuota Ahora</a>
     `;
 
     return this.sendMail(to, subject, buildUbiiEmailHtml('Recordatorio de Cuota', 'Notificación Preventiva Ubii', content));

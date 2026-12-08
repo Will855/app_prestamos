@@ -25,7 +25,7 @@ export function useUbiiTransfers({
   const handleP2pSuccess = useCallback((amount: number, recipientName: string) => {
     setUser((prev) => ({
       ...prev,
-      availableLimit: Math.max(0, prev.availableLimit - amount),
+      walletBalance: Math.max(0, (prev.walletBalance ?? 0) - amount),
     }));
 
     setTransactions((prev) => [

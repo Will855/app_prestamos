@@ -11,6 +11,7 @@ const INITIAL_USER: UserCreditProfile = {
   tier: 'bronce',
   tierName: 'Semilla (Bronce)',
   availableLimit: 50.00,
+  walletBalance: 0.00,
   totalLimit: 50.00,
   nextTierLimit: 150.00,
   score: 350,
@@ -59,6 +60,7 @@ export function useUbiiAuth({
           tier: data.profile.tier,
           tierName: data.profile.tierName,
           availableLimit: Number(data.profile.availableLimit),
+          walletBalance: Number(data.profile.walletBalance ?? 0),
           totalLimit: Number(data.profile.totalLimit),
           nextTierLimit: Number(data.profile.nextTierLimit),
           score: Number(data.profile.score),
@@ -82,6 +84,8 @@ export function useUbiiAuth({
         const sessionUser = await authService.getCurrentSession();
         if (sessionUser) {
           await loadSupabaseUserData(sessionUser.id);
+        } else {
+          await clearLocalData().catch(() => {});
         }
       } catch (err) {
         console.warn('Initial session check failed:', err);
@@ -139,6 +143,7 @@ export function useUbiiAuth({
         tier: dashboardData.profile.tier,
         tierName: dashboardData.profile.tierName,
         availableLimit: Number(dashboardData.profile.availableLimit),
+        walletBalance: Number(dashboardData.profile.walletBalance ?? 0),
         totalLimit: Number(dashboardData.profile.totalLimit),
         nextTierLimit: Number(dashboardData.profile.nextTierLimit),
         score: Number(dashboardData.profile.score),
@@ -165,6 +170,7 @@ export function useUbiiAuth({
       tier: 'plata',
       tierName: 'Nivel 2: Plata',
       availableLimit: 150.00,
+      walletBalance: 50.00,
       totalLimit: 150.00,
       nextTierLimit: 400.00,
       score: 745,

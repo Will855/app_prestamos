@@ -39,6 +39,7 @@ flowchart TD
   - `gotrue`: Supabase GoTrue (`v2.198.0`)
   - `postgrest`: PostgREST (`v14.14`)
   - `realtime`: Supabase Realtime (`v2.34.53`)
+  - `storage`: Supabase Storage API (`v1.96.0`), bucket privado `kyc-documents`
 - **Core Contable**: Frappe Bench (`frappe/bench:latest` con apps `frappe`, `erpnext` y `lending`), MariaDB 10.6 y Redis (`redis:alpine`).
 - **Orquestación**: Docker Compose para desarrollo de Frappe ([docker-compose.yml](file:///home/parz7val/Documents/01_Proyectos_y_Codigo/frappe-lending-dev/docker-compose.yml)), entorno Sandbox ([deploy/docker-compose.sandbox.yml](file:///home/parz7val/Documents/01_Proyectos_y_Codigo/frappe-lending-dev/deploy/docker-compose.sandbox.yml)) y Producción ([deploy/docker-compose.prod.yml](file:///home/parz7val/Documents/01_Proyectos_y_Codigo/frappe-lending-dev/deploy/docker-compose.prod.yml)).
 
@@ -53,11 +54,33 @@ La aplicación ([App.tsx](file:///home/parz7val/Documents/01_Proyectos_y_Codigo/
 ### 2. Backend Express/TypeScript (`backend/src/`)
 El servidor ([server.ts](file:///home/parz7val/Documents/01_Proyectos_y_Codigo/frappe-lending-dev/backend/src/server.ts)) configura `helmet`, CORS estricto por entorno, `trust proxy`, `requestLogger`, limitación de tasa (`globalLimiter` y `publicLimiter`), manejo centralizado de errores y *health checks* (`/health`, `/api/health`). Sus rutas se agrupan según política de acceso:
 - **Públicas (`publicLimiter`)**: `/api/bcv` (cotización BCV) y `/api/binance/webhook` (verificación criptográfica sobre `rawBody`).
+- **Autenticación propia (`authLimiter`)**: `/api/auth` (envío y verificación de OTP y registro de prestatarios). El alta pública de GoTrue está desactivada en producción.
 - **Prestatario autenticado (`requireAuth`)**: `/api/binance`, `/api/notifications`, `/api/p2p`, `/api/payments`, `/api/loans` y `/api/bank-accounts`.
-- **Personal / Staff (`requireStaff` y rutas de staff)**: `/api/admin/kyc`, `/api/admin/payments`, `/api/frappe`, `/api/email` y `/api/staff`.
+- **Personal / Staff**: `/api/staff` y, por permisos (`requirePermission`, resueltos en base con `get_ubii_staff_permissions`), `/api/admin/kyc`, `/api/admin/payments`, `/api/admin/staff`, `/api/admin/jobs`, `/api/frappe` y `/api/email`.
+- **Gamificación**: `/api/gamification/rules` (lectura pública; la edición exige el permiso `gamification.manage`).
 
 ### 3. Supabase Self-Hosted (`deploy/`)
 Provee autenticación JWT (`gotrue`), API REST/RPC sobre el esquema `public` (`postgrest`), suscripciones en tiempo real (`realtime`) y persistencia principal en `postgres`. En producción corre en la red interna `ubii-net` sin exponer puertos de base de datos al host.
 
-### 4. Core Contable Frappe / ERPNext / Lending
+### 4. Migraciones de base de datos (`backend/scripts/migrations/`)
+La secuencia se aplica con `backend/scripts/migrate.sh`, que registra cada fichero por su nombre en `public.ubii_schema_migrations` (por eso los números y los nombres son únicos y consecutivos):
+
+| Nº | Fichero | Origen |
+|----|---------|--------|
+| 000-012 | `000_base_schema` … `012_staff_grants` | común |
+| 013 | `013_gamification_rules` | main |
+| 014 | `014_security_and_gamification_hardening` | main |
+| 015 | `015_comprehensive_security_and_rls_hardening` | main |
+| 016 | `016_kyc_storage_bucket_and_rls` | main |
+| 017 | `017_database_and_storage_hardening` | main |
+| 018 | `018_security_and_consistency_hardening` | Will855/ramiro (era 013) |
+| 019 | `019_full_security_hardening` | Will855/ramiro (era 014) |
+| 020 | `020_comprehensive_security_and_rls_hardening_v2` | Will855/ramiro (era 015, mismo nombre que la 015 de main con contenido distinto) |
+| 021 | `021_security_notifications_indexes_hardening` | Will855/ramiro (era 018) |
+| 022 | `022_staff_kyc_permissions` | Will855/ramiro (era 019) |
+| 023 | `023_merge_gamification_security_reconciliation` | fusión: deja la versión final de los objetos que ambas ramas definían |
+
+`database_migrations.sql` es un script maestro anterior a esta secuencia; no la replica y ningún script de despliegue lo aplica.
+
+### 5. Core Contable Frappe / ERPNext / Lending
 Ejecutado mediante `bench start` con `mariadb` y `redis` ([docker-compose.yml](file:///home/parz7val/Documents/01_Proyectos_y_Codigo/frappe-lending-dev/docker-compose.yml) y [deploy/docker-compose.prod.yml](file:///home/parz7val/Documents/01_Proyectos_y_Codigo/frappe-lending-dev/deploy/docker-compose.prod.yml)). El backend se integra por REST API desde [frappeService.ts](file:///home/parz7val/Documents/01_Proyectos_y_Codigo/frappe-lending-dev/backend/src/services/frappeService.ts) para verificar conectividad y sincronizar clientes y préstamos con ERPNext/Lending. En el entorno Sandbox ([deploy/docker-compose.sandbox.yml](file:///home/parz7val/Documents/01_Proyectos_y_Codigo/frappe-lending-dev/deploy/docker-compose.sandbox.yml)) este bloque se omite para agilizar el desarrollo local.

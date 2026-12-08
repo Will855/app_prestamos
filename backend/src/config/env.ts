@@ -13,6 +13,7 @@ export const config = {
   corsOrigin: process.env.CORS_ORIGIN
     ? process.env.CORS_ORIGIN.split(',').map((o) => o.trim()).filter(Boolean)
     : (process.env.NODE_ENV === 'production' ? [] : '*'),
+  appPublicUrl: (process.env.APP_PUBLIC_URL || 'http://localhost:5173').replace(/\/+$/, ''),
   databaseUrl: process.env.DATABASE_URL || 'postgresql://postgres:postgres@127.0.0.1:54322/postgres',
   supabase: {
     url: process.env.SUPABASE_URL || 'http://127.0.0.1:54321',

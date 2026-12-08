@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { X, QrCode, Copy, Check, Share2, DollarSign, Sparkles, Building2, Smartphone, ShieldCheck } from 'lucide-react';
+import { X, QrCode, Copy, Check, Share2, ShieldCheck } from 'lucide-react';
 import QRCode from 'qrcode';
-import { UserCreditProfile } from '../types';
+import { apiService } from '../services/apiService';
+import { BankAccount, UserCreditProfile } from '../types';
 
 interface ReceivePaymentModalProps {
   isOpen: boolean;
@@ -20,36 +21,56 @@ export const ReceivePaymentModal: React.FC<ReceivePaymentModalProps> = ({
   const [activeTab, setActiveTab] = useState<'dynamic' | 'static'>('dynamic');
   const [customAmountUSD, setCustomAmountUSD] = useState<string>('10.00');
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [qrError, setQrError] = useState<string | null>(null);
+  const [defaultBank, setDefaultBank] = useState<BankAccount | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const amountUSD = parseFloat(customAmountUSD) || 0;
   const amountVES = amountUSD * bcvRate;
 
-  // Generate QR code data whenever amount or tab changes
   useEffect(() => {
-    if (!isOpen) return;    
+    if (!isOpen || !user.id) return;
+    apiService
+      .getBankAccounts(user.id)
+      .then((accounts: BankAccount[]) => {
+        if (Array.isArray(accounts) && accounts.length > 0) {
+          setDefaultBank(accounts.find((a) => a.isDefault) || accounts[0]);
+        }
+      })
+      .catch(() => {});
+  }, [isOpen, user.id]);
+
+  // Generate server-backed dynamic QR or P2P profile reference
+  useEffect(() => {
+    if (!isOpen || !user.id) return;
+    let cancelled = false;
+
     async function generateQr() {
+      setQrError(null);
       try {
-        const payload = activeTab === 'dynamic'
-          ? JSON.stringify({
-              app: 'ubii_lending',
-              type: 'p2p_charge',
-              recipientId: user.id,
-              name: user.name,
-              ci: user.ci,
-              phone: user.phone,
-              amountUSD: amountUSD,
-              amountVES: amountVES,
-              bcvRate: bcvRate,
-            })
-          : JSON.stringify({
-              app: 'ubii_lending',
-              type: 'account_profile',
-              recipientId: user.id,
-              name: user.name,
-              ci: user.ci,
-              phone: user.phone,
-            });
+        let payload: string;
+        if (activeTab === 'dynamic') {
+          if (amountUSD <= 0) {
+            setQrDataUrl('');
+            return;
+          }
+          const reqData = await apiService.createQrPaymentRequest({
+            profileId: user.id!,
+            amountUSD,
+            concept: `Cobro QR Ubii de ${user.name}`,
+          });
+          payload = reqData?.qrCodeData || reqData?.qr_code_data || JSON.stringify({
+            app: 'ubii_lending',
+            type: 'p2p_request',
+            requestId: reqData?.id || reqData?.requestId,
+          });
+        } else {
+          payload = JSON.stringify({
+            app: 'ubii_lending',
+            type: 'account_profile',
+            recipientId: user.id,
+          });
+        }
 
         const url = await QRCode.toDataURL(payload, {
           width: 280,
@@ -59,13 +80,21 @@ export const ReceivePaymentModal: React.FC<ReceivePaymentModalProps> = ({
             light: '#FFFFFF',
           },
         });
-        setQrDataUrl(url);
-      } catch (err) {
-        console.error('Error generating QR:', err);
+        if (!cancelled) setQrDataUrl(url);
+      } catch (err: any) {
+        if (!cancelled) {
+          setQrDataUrl('');
+          setQrError(err?.message || 'No se pudo generar el codigo QR en el servidor.');
+        }
       }
     }
-    generateQr();
-  }, [activeTab, customAmountUSD, user, bcvRate, amountUSD, amountVES]);
+
+    const timer = setTimeout(generateQr, activeTab === 'dynamic' ? 350 : 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isOpen, activeTab, customAmountUSD, user.id, user.name, amountUSD]);
 
   const copyToClipboard = (key: string, text: string) => {
     navigator.clipboard.writeText(text);
@@ -73,21 +102,27 @@ export const ReceivePaymentModal: React.FC<ReceivePaymentModalProps> = ({
     setTimeout(() => setCopiedKey(null), 2000);
   };
 
+  const bankLabel = defaultBank
+    ? `${defaultBank.bankCode} - ${defaultBank.bankName}`
+    : 'Billetera Ubii (P2P directo)';
+  const bankCodeCopy = defaultBank?.bankCode || '';
+  const phoneCopy = defaultBank?.phone || user.phone;
+
   const handleShare = async () => {
+    const shareText = defaultBank
+      ? `Datos de Pago Móvil Ubii:\nBanco: ${bankLabel}\nTeléfono: ${phoneCopy}\nC.I.: ${user.ci}\nMonto: $${amountUSD.toFixed(2)} USD (Bs. ${amountVES.toFixed(2)})`
+      : `Cobro P2P Ubii a ${user.name}\nTeléfono: ${user.phone}\nC.I.: ${user.ci}\nMonto: $${amountUSD.toFixed(2)} USD`;
     if (navigator.share) {
       try {
         await navigator.share({
-          title: `Pago Móvil Ubii a ${user.name}`,
-          text: `Datos de Pago Móvil:\nBanco: 0102 - Banco de Venezuela\nTeléfono: ${user.phone}\nC.I.: ${user.ci}\nMonto: $${amountUSD.toFixed(2)} USD (Bs. ${amountVES.toFixed(2)})`,
+          title: `Pago Ubii a ${user.name}`,
+          text: shareText,
         });
       } catch (e) {
         console.warn('Share dismissed:', e);
       }
     } else {
-      copyToClipboard(
-        'all',
-        `Pago Móvil Ubii - ${user.name} | Banco: 0102 | Teléfono: ${user.phone} | CI: ${user.ci}`
-      );
+      copyToClipboard('all', shareText);
     }
   };
 
@@ -186,7 +221,11 @@ export const ReceivePaymentModal: React.FC<ReceivePaymentModalProps> = ({
 
         {/* QR Code Canvas Card */}
         <div className="p-4 rounded-3xl bg-white text-black text-center shadow-xl mx-auto max-w-[260px] mb-5">
-          {qrDataUrl ? (
+          {qrError ? (
+            <div className="p-4 rounded-xl bg-rose-50 text-rose-700 text-xs font-semibold">
+              {qrError}
+            </div>
+          ) : qrDataUrl ? (
             <img src={qrDataUrl} alt="Ubii Pay QR" className="w-full h-auto rounded-xl mx-auto" />
           ) : (
             <div className="w-56 h-56 bg-slate-200 animate-pulse rounded-xl mx-auto" />
@@ -216,27 +255,29 @@ export const ReceivePaymentModal: React.FC<ReceivePaymentModalProps> = ({
           </div>
 
           <div className="flex items-center justify-between py-1 border-b border-white/5">
-            <span className="text-slate-400">Banco:</span>
+            <span className="text-slate-400">Banco / Canal:</span>
             <div className="flex items-center gap-2">
-              <span className="font-semibold text-white">0102 - Banco de Venezuela</span>
-              <button
-                type="button"
-                onClick={() => copyToClipboard('bank', '0102')}
-                className="text-ubii-cyan hover:text-white"
-                title="Copiar código de banco"
-              >
-                {copiedKey === 'bank' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-              </button>
+              <span className="font-semibold text-white">{bankLabel}</span>
+              {bankCodeCopy && (
+                <button
+                  type="button"
+                  onClick={() => copyToClipboard('bank', bankCodeCopy)}
+                  className="text-ubii-cyan hover:text-white"
+                  title="Copiar código de banco"
+                >
+                  {copiedKey === 'bank' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                </button>
+              )}
             </div>
           </div>
 
           <div className="flex items-center justify-between py-1 border-b border-white/5">
             <span className="text-slate-400">Teléfono:</span>
             <div className="flex items-center gap-2">
-              <span className="font-semibold text-white">{user.phone}</span>
+              <span className="font-semibold text-white">{phoneCopy}</span>
               <button
                 type="button"
-                onClick={() => copyToClipboard('phone', user.phone)}
+                onClick={() => copyToClipboard('phone', phoneCopy)}
                 className="text-ubii-cyan hover:text-white"
                 title="Copiar teléfono"
               >

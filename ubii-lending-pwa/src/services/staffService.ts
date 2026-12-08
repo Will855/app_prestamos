@@ -28,8 +28,10 @@ export interface StaffIdentity {
   email: string;
   cedula: string;
   phone?: string;
-  role: 'analyst' | 'supervisor' | 'collector' | 'admin';
+  role: 'analyst' | 'supervisor' | 'collector' | 'kyc_officer' | 'admin';
   status: string;
+  /** Permisos efectivos: los del rol mas las excepciones por persona. */
+  permissions: string[];
   commissionRate: number;
   dailyCashLimit: number;
   branch: { id: string; code: string; name: string; region?: string } | null;
@@ -236,8 +238,17 @@ export const staffService = {
   async getBorrowerDetail(profileId: string): Promise<BorrowerDetail> {
     try {
       const data = await request<BorrowerDetail>(`/staff/borrowers/${profileId}`);
-      await cacheSnapshot(db.borrowerDetails, profileId, data);
-      return data;
+      // No almacenar en cache local posibles URLs de documentos KYC.
+      const sanitized: BorrowerDetail = {
+        ...data,
+        profile: {
+          ...data.profile,
+          document_photo_url: undefined,
+          selfie_photo_url: undefined,
+        } as any,
+      };
+      await cacheSnapshot(db.borrowerDetails, profileId, sanitized);
+      return sanitized;
     } catch (err) {
       if (!navigator.onLine) {
         const cached = await readSnapshot<BorrowerDetail>(db.borrowerDetails, profileId);
@@ -286,18 +297,24 @@ export const staffService = {
   },
 
   /**
-   * Registra una cobranza en campo. La operacion es idempotente por
-   * `paymentId`, de modo que reenviarla no duplica el pago.
+   * Registra una cobranza en campo sobre una cuota.
+   * La operacion es idempotente por `idempotencyKey`.
    */
   async registerCollection(params: {
-    paymentId: string;
+    installmentId: string;
     amount: number;
     method?: string;
-    notes?: string;
-    reference?: string;
+    notes?: string | null;
+    reference?: string | null;
+    idempotencyKey?: string;
   }): Promise<any> {
+    const headers: Record<string, string> = {};
+    if (params.idempotencyKey) {
+      headers['Idempotency-Key'] = params.idempotencyKey;
+    }
     return request('/staff/collections', {
       method: 'POST',
+      headers,
       body: JSON.stringify(params),
     });
   },
