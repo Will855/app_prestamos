@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { loanService } from '../services/loanService.js';
-import { requireAuth, requireProfileId } from '../middlewares/auth.js';
+import { requireAuth, requireProfileId, requireStaff } from '../middlewares/auth.js';
 import { validateBody } from '../middlewares/validateRequest.js';
 import { asyncHandler, AppError } from '../middlewares/errorHandler.js';
 import { ApiResponse, CreateLoanDto } from '../types/index.js';
@@ -129,6 +129,13 @@ loanRouter.get(
     const id = String(req.params.id);
     const loan = await loanService.getLoanById(id);
 
+    if (req.actor?.role === 'borrower') {
+      const actorProfileId = requireProfileId(req);
+      if (loan.profileId !== actorProfileId) {
+        throw new AppError('No tiene permisos para consultar este préstamo.', 403);
+      }
+    }
+
     const response: ApiResponse = {
       success: true,
       data: loan,
@@ -144,6 +151,7 @@ loanRouter.get(
  */
 loanRouter.post(
   '/:id/sync-frappe',
+  requireStaff,
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
     const id = String(req.params.id);
     const result = await loanService.syncExistingLoan(id);

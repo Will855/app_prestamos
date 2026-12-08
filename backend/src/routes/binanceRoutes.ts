@@ -149,7 +149,7 @@ binanceRouter.get(
 
     // La orden pertenece al actor autenticado.
     const actorProfileId = requireProfileId(req);
-    if (order.profileId && order.profileId !== actorProfileId) {
+    if (!order.profileId || order.profileId !== actorProfileId) {
       res.status(403).json({
         success: false,
         error: 'No tiene permisos para consultar esta orden.',

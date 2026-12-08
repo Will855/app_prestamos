@@ -108,18 +108,19 @@ p2pRouter.post(
  */
 p2pRouter.post(
   '/qr/create',
-  validateBody(['profileId', 'amountUSD'], (body) => {
+  validateBody(['amountUSD'], (body) => {
     const amount = Number(body.amountUSD);
-    if (isNaN(amount) || amount <= 0) {
-      return 'amountUSD debe ser un número mayor a 0.';
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return 'amountUSD debe ser un número finito mayor a 0.';
     }
     return null;
   }),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
-    const { profileId, amountUSD, concept, expiresInMinutes } = req.body;
+    const actorProfileId = requireProfileId(req);
+    const { amountUSD, concept, expiresInMinutes } = req.body;
 
     const result = await p2pService.createPaymentRequest(
-      profileId,
+      actorProfileId,
       Number(amountUSD),
       concept,
       expiresInMinutes
@@ -141,9 +142,10 @@ p2pRouter.post(
  */
 p2pRouter.post(
   '/qr/fulfill',
-  validateBody(['requestId', 'payerProfileId']),
+  validateBody(['requestId']),
   asyncHandler(async (req: Request, res: Response): Promise<void> => {
-    const { requestId, payerProfileId } = req.body;
+    const payerProfileId = requireProfileId(req);
+    const { requestId } = req.body;
 
     const result = await p2pService.fulfillPaymentRequest(requestId, payerProfileId);
 

@@ -146,6 +146,44 @@ services:
       retries: 10
     networks: [ubii-net]
 
+  # ------------------------------------------------------------ Storage
+  storage:
+    image: public.ecr.aws/supabase/storage-api:v1.96.0
+    container_name: ubii-storage
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      postgres:
+        condition: service_healthy
+      postgrest:
+        condition: service_started
+    environment:
+      SERVER_PORT: "5000"
+      ANON_KEY: ${SUPABASE_ANON_KEY}
+      SERVICE_KEY: ${SUPABASE_SERVICE_ROLE_KEY}
+      POSTGREST_URL: http://postgrest:3000
+      AUTH_JWT_SECRET: ${SUPABASE_JWT_SECRET}
+      DATABASE_URL: postgres://supabase_storage_admin:${POSTGRES_PASSWORD}@postgres:5432/postgres
+      STORAGE_BACKEND: file
+      FILE_STORAGE_BACKEND_PATH: /var/lib/storage
+      UPLOAD_FILE_SIZE_LIMIT: "5242880"
+      FILE_SIZE_LIMIT: "5242880"
+      ENABLE_IMAGE_TRANSFORMATION: "false"
+      TUS_LOCK_TYPE: postgres
+      DB_INSTALL_ROLES: "false"
+      DB_MIGRATIONS_STRATEGY: full_fleet
+      TENANT_ID: ubii-prod
+      REGION: local
+    volumes:
+      - storage-data:/var/lib/storage
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:5000/status').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks: [ubii-net]
+
   # ------------------------------------------------------------- Backend
   backend:
     build:
@@ -165,6 +203,7 @@ services:
       DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/postgres
       SUPABASE_URL: http://gotrue:9999
       SUPABASE_PUBLIC_URL: ${SUPABASE_PUBLIC_URL}
+      SUPABASE_STORAGE_URL: http://storage:5000
       SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY}
       SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY}
       SUPABASE_JWT_SECRET: ${SUPABASE_JWT_SECRET}
@@ -266,4 +305,5 @@ networks:
 
 volumes:
   postgres-data:
+  storage-data:
   mariadb-data:

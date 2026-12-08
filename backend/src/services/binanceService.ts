@@ -425,6 +425,7 @@ export const binanceService = {
     return {
       orderId: order.merchant_trade_no,
       prepayId: order.prepay_id,
+      profileId: order.profile_id,
       status: finalRes.rows[0]?.status || order.status,
       amount: Number(order.amount),
       baseAmountUSD: Number(order.base_amount_usd),

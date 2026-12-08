@@ -241,12 +241,13 @@ export const paymentService = {
       `UPDATE public.ubii_payments 
        SET status = 'rejected', updated_at = NOW() 
        WHERE id = $1 
+         AND status IN ('pending_review', 'pending_verification')
        RETURNING profile_id, installment_id, amount, reference_number`,
       [paymentId]
     );
 
     if (payRes.rowCount === 0) {
-      throw new AppError('Pago no encontrado para rechazar.', 404);
+      throw new AppError('Pago no encontrado o ya fue procesado.', 409);
     }
 
     const { profile_id, installment_id, amount, reference_number } = payRes.rows[0];

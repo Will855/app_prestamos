@@ -41,6 +41,7 @@ case "$cmd" in
                 && docker pull public.ecr.aws/supabase/gotrue:v2.198.0 \
                 && docker pull public.ecr.aws/supabase/postgrest:v14.14 \
                 && docker pull public.ecr.aws/supabase/realtime:v2.34.53 \
+                && docker pull public.ecr.aws/supabase/storage-api:v1.96.0 \
                 && docker pull frappe/bench:latest \
                 && docker pull mariadb:10.6 \
                 && docker pull redis:alpine'

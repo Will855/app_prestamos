@@ -3053,111 +3053,96 @@ CREATE POLICY "Allow admin manage system settings" ON public.ubii_system_setting
 
 -- Policies for ubii_profiles
 CREATE POLICY "Users can read own profile" ON public.ubii_profiles
-    FOR SELECT USING (auth.uid() = auth_user_id OR auth.uid() IS NULL);
+    FOR SELECT TO authenticated USING (auth.uid() = auth_user_id);
 
 CREATE POLICY "Users can update own profile" ON public.ubii_profiles
-    FOR UPDATE USING (auth.uid() = auth_user_id OR auth.uid() IS NULL);
+    FOR UPDATE TO authenticated USING (auth.uid() = auth_user_id);
 
 -- Policies for ubii_credit_lines
 CREATE POLICY "Users can view own credit line" ON public.ubii_credit_lines
-    FOR SELECT USING (
+    FOR SELECT TO authenticated USING (
         profile_id IN (SELECT id FROM public.ubii_profiles WHERE auth_user_id = auth.uid())
-        OR auth.uid() IS NULL
     );
 
 -- Policies for ubii_loans & installments
 CREATE POLICY "Users can view own loans" ON public.ubii_loans
-    FOR SELECT USING (
+    FOR SELECT TO authenticated USING (
         profile_id IN (SELECT id FROM public.ubii_profiles WHERE auth_user_id = auth.uid())
-        OR auth.uid() IS NULL
     );
 
 CREATE POLICY "Users can view own installments" ON public.ubii_installments
-    FOR SELECT USING (
+    FOR SELECT TO authenticated USING (
         loan_id IN (SELECT id FROM public.ubii_loans WHERE profile_id IN (SELECT id FROM public.ubii_profiles WHERE auth_user_id = auth.uid()))
-        OR auth.uid() IS NULL
     );
 
 -- Policies for ubii_payments & transactions
 CREATE POLICY "Users can view own payments" ON public.ubii_payments
-    FOR SELECT USING (
+    FOR SELECT TO authenticated USING (
         profile_id IN (SELECT id FROM public.ubii_profiles WHERE auth_user_id = auth.uid())
-        OR auth.uid() IS NULL
     );
 
 CREATE POLICY "Users can view own transactions" ON public.ubii_transactions
-    FOR SELECT USING (
+    FOR SELECT TO authenticated USING (
         profile_id IN (SELECT id FROM public.ubii_profiles WHERE auth_user_id = auth.uid())
-        OR auth.uid() IS NULL
     );
 
 -- Policies for ubii_transfers
 CREATE POLICY "Users can view transfers where sender or recipient" ON public.ubii_transfers
-    FOR SELECT USING (
+    FOR SELECT TO authenticated USING (
         sender_id IN (SELECT id FROM public.ubii_profiles WHERE auth_user_id = auth.uid())
         OR recipient_id IN (SELECT id FROM public.ubii_profiles WHERE auth_user_id = auth.uid())
-        OR auth.uid() IS NULL
     );
 
 -- Policies for ubii_payment_requests
 CREATE POLICY "Users can view payment requests" ON public.ubii_payment_requests
-    FOR SELECT USING (
+    FOR SELECT TO authenticated USING (
         profile_id IN (SELECT id FROM public.ubii_profiles WHERE auth_user_id = auth.uid())
-        OR status = 'pending'
-        OR auth.uid() IS NULL
+        OR payer_id IN (SELECT id FROM public.ubii_profiles WHERE auth_user_id = auth.uid())
     );
 
 CREATE POLICY "Users can create own payment requests" ON public.ubii_payment_requests
-    FOR INSERT WITH CHECK (
+    FOR INSERT TO authenticated WITH CHECK (
         profile_id IN (SELECT id FROM public.ubii_profiles WHERE auth_user_id = auth.uid())
-        OR auth.uid() IS NULL
     );
 
 -- Policies for ubii_bank_accounts
 CREATE POLICY "Users can manage own bank accounts" ON public.ubii_bank_accounts
-    FOR ALL USING (
+    FOR ALL TO authenticated USING (
         profile_id IN (SELECT id FROM public.ubii_profiles WHERE auth_user_id = auth.uid())
-        OR auth.uid() IS NULL
     );
 
 -- Policies for ubii_binance_orders
 CREATE POLICY "Users can view own binance orders" ON public.ubii_binance_orders
-    FOR SELECT USING (
+    FOR SELECT TO authenticated USING (
         profile_id IN (SELECT id FROM public.ubii_profiles WHERE auth_user_id = auth.uid())
-        OR auth.uid() IS NULL
     );
 
 -- Policies for ubii_notifications
 CREATE POLICY "Users can view own notifications" ON public.ubii_notifications
-    FOR SELECT USING (
+    FOR SELECT TO authenticated USING (
         profile_id IN (SELECT id FROM public.ubii_profiles WHERE auth_user_id = auth.uid())
-        OR auth.uid() IS NULL
     );
 
 CREATE POLICY "Users can update read status of own notifications" ON public.ubii_notifications
-    FOR UPDATE USING (
+    FOR UPDATE TO authenticated USING (
         profile_id IN (SELECT id FROM public.ubii_profiles WHERE auth_user_id = auth.uid())
-        OR auth.uid() IS NULL
     );
 
 -- Policies for ubii_audit_logs
 CREATE POLICY "Users can view relevant audit logs" ON public.ubii_audit_logs
-    FOR SELECT USING (
+    FOR SELECT TO authenticated USING (
         target_profile_id IN (SELECT id FROM public.ubii_profiles WHERE auth_user_id = auth.uid())
         OR auth.role() = 'service_role'
         OR auth.role() = 'postgres'
-        OR auth.uid() IS NULL
     );
 
 -- Policies for KYC & OTP
 CREATE POLICY "Users can view own kyc" ON public.ubii_kyc_verifications
-    FOR SELECT USING (
+    FOR SELECT TO authenticated USING (
         profile_id IN (SELECT id FROM public.ubii_profiles WHERE auth_user_id = auth.uid())
-        OR auth.uid() IS NULL
     );
 
-CREATE POLICY "Public can verify otp" ON public.ubii_otp_verifications
-    FOR ALL USING (true) WITH CHECK (true);
+-- ubii_otp_verifications: acceso exclusivo via RPC/service_role (sin policy publica)
 
 COMMIT;
 

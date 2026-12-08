@@ -9,6 +9,10 @@ export const pool = new Pool({
   max: 20,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 5000,
+  statement_timeout: 15000,
+  query_timeout: 15000,
+  idle_in_transaction_session_timeout: 30000,
+  application_name: 'ubii-lending-backend',
 });
 
 pool.on('error', (err) => {
@@ -16,6 +20,15 @@ pool.on('error', (err) => {
 });
 
 export const supabase = createClient(config.supabase.url, config.supabase.anonKey);
+
+// Cliente administrativo para operaciones de Storage (Signed URLs de KYC)
+export const supabaseAdmin = config.supabase.serviceRoleKey
+  ? createClient(
+      config.supabase.storageUrl || config.supabase.publicUrl || config.supabase.url,
+      config.supabase.serviceRoleKey,
+      { auth: { persistSession: false, autoRefreshToken: false } }
+    )
+  : null;
 
 export async function query<T extends pg.QueryResultRow = any>(
   text: string,

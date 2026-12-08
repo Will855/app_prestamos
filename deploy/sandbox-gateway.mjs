@@ -28,6 +28,7 @@ import http from 'http';
 const PORT = parseInt(process.env.GATEWAY_PORT || '5434', 10);
 const GOTRUE_URL = process.env.GOTRUE_URL || 'http://127.0.0.1:5435';
 const POSTGREST_URL = process.env.POSTGREST_URL || 'http://127.0.0.1:3001';
+const STORAGE_URL = process.env.STORAGE_URL || 'http://127.0.0.1:5437';
 
 const ALLOWED_ORIGINS = new Set(
   (process.env.ALLOWED_ORIGINS ||
@@ -47,6 +48,7 @@ const CORS_HEADERS = [
   'accept-profile',
   'content-profile',
   'accept',
+  'x-upsert',
 ].join(', ');
 
 function corsHeaders(req) {
@@ -68,7 +70,7 @@ function forward(req, res, baseUrl, stripPrefix) {
   const url = new URL(req.url, baseUrl);
   const target = new URL(baseUrl);
 
-  const stripped = req.url.slice(stripPrefix.length) || '/';
+  const stripped = url.pathname.slice(stripPrefix.length) || '/';
   target.pathname = stripped;
   target.search = url.search;
 
@@ -85,6 +87,11 @@ function forward(req, res, baseUrl, stripPrefix) {
     },
     (proxyRes) => {
       const outHeaders = { ...proxyRes.headers };
+      for (const key of Object.keys(outHeaders)) {
+        if (key.toLowerCase().startsWith('access-control-')) {
+          delete outHeaders[key];
+        }
+      }
       for (const [k, v] of Object.entries(corsHeaders(req))) {
         if (v) outHeaders[k] = v;
       }
@@ -127,13 +134,19 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (req.url.startsWith('/storage/v1/') || req.url === '/storage/v1') {
+    forward(req, res, STORAGE_URL, '/storage/v1');
+    return;
+  }
+
   res.writeHead(404, { 'Content-Type': 'application/json', ...corsHeaders(req) });
   res.end(JSON.stringify({ message: `Gateway: ruta no soportada ${req.url}` }));
 });
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`[gateway] escuchando en http://127.0.0.1:${PORT}`);
-  console.log(`[gateway]   /auth/v1/* -> ${GOTRUE_URL}`);
-  console.log(`[gateway]   /rest/v1/* -> ${POSTGREST_URL}`);
+  console.log(`[gateway]   /auth/v1/*    -> ${GOTRUE_URL}`);
+  console.log(`[gateway]   /rest/v1/*    -> ${POSTGREST_URL}`);
+  console.log(`[gateway]   /storage/v1/* -> ${STORAGE_URL}`);
   console.log(`[gateway]   origenes permitidos: ${[...ALLOWED_ORIGINS].join(', ')}`);
 });

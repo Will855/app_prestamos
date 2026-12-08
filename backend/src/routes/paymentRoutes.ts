@@ -199,6 +199,17 @@ paymentRouter.get(
       return;
     }
 
+    if (req.actor?.role === 'borrower') {
+      const actorProfileId = requireProfileId(req);
+      if (payRes.rows[0].profile_id !== actorProfileId) {
+        res.status(403).json({
+          success: false,
+          error: 'No tiene permisos para consultar este pago.',
+        });
+        return;
+      }
+    }
+
     const response: ApiResponse = {
       success: true,
       data: payRes.rows[0],

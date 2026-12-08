@@ -1,9 +1,28 @@
-import { query } from '../config/db.js';
+import { query, supabaseAdmin } from '../config/db.js';
 import { emailService } from './emailService.js';
 import { notificationService } from './notificationService.js';
 import { frappeService } from './frappeService.js';
 import { PendingKycItem } from '../types/index.js';
 import { AppError } from '../middlewares/errorHandler.js';
+
+const STORAGE_REF_PREFIX = 'storage://kyc-documents/';
+
+async function resolveKycPhotoUrl(rawUrl?: string): Promise<string | undefined> {
+  if (!rawUrl || !rawUrl.startsWith(STORAGE_REF_PREFIX) || !supabaseAdmin) {
+    return rawUrl;
+  }
+
+  const objectPath = rawUrl.slice(STORAGE_REF_PREFIX.length);
+  const { data, error } = await supabaseAdmin.storage
+    .from('kyc-documents')
+    .createSignedUrl(objectPath, 60);
+
+  if (error || !data?.signedUrl) {
+    console.warn(`[KYC Storage] No se pudo firmar URL para ${objectPath}:`, error?.message);
+    return rawUrl;
+  }
+  return data.signedUrl;
+}
 
 export const kycService = {
   /**
@@ -38,7 +57,15 @@ export const kycService = {
     `;
 
     const result = await query(sql);
-    return result.rows as PendingKycItem[];
+    const rows = result.rows as PendingKycItem[];
+
+    return Promise.all(
+      rows.map(async (row) => ({
+        ...row,
+        document_photo_url: await resolveKycPhotoUrl(row.document_photo_url),
+        selfie_photo_url: await resolveKycPhotoUrl(row.selfie_photo_url),
+      }))
+    );
   },
 
   /**

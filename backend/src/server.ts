@@ -19,6 +19,7 @@ import { paymentRouter } from './routes/paymentRoutes.js';
 import { loanRouter } from './routes/loanRoutes.js';
 import { bankAccountRouter } from './routes/bankAccountRoutes.js';
 import { staffRouter } from './routes/staffRoutes.js';
+import { gamificationRouter } from './routes/gamificationRoutes.js';
 import { ApiResponse } from './types/index.js';
 
 const app = express();
@@ -168,6 +169,7 @@ app.use('/api/p2p', requireAuth, p2pRouter);
 app.use('/api/payments', requireAuth, paymentRouter);
 app.use('/api/loans', requireAuth, loanRouter);
 app.use('/api/bank-accounts', requireAuth, bankAccountRouter);
+app.use('/api/gamification', gamificationRouter);
 
 // 404 Catch-All Handler
 app.use((req: Request, res: Response) => {
@@ -193,6 +195,10 @@ const server = app.listen(config.port, () => {
   console.log(`=================================================`);
 });
 
+// Timeouts HTTP para prevenir ataques Slowloris y sockets colgados
+server.requestTimeout = 30000;
+server.headersTimeout = 35000;
+
 // Graceful termination
 const shutdown = async () => {
   console.log('Shutting down gracefully...');
@@ -205,5 +211,12 @@ const shutdown = async () => {
 
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);
+process.on('unhandledRejection', (reason) => {
+  console.error('[fatal] Unhandled Promise Rejection:', reason);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[fatal] Uncaught Exception:', err);
+  shutdown();
+});
 
 export default app;

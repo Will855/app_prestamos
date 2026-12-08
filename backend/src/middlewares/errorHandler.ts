@@ -51,11 +51,16 @@ export const errorHandler: ErrorRequestHandler = (
     details: err.details,
   });
 
+  const safeMessage =
+    isProduction && !err.isOperational && statusCode >= 500
+      ? 'Error interno del servidor'
+      : err.message || 'Error interno del servidor';
+
   const response: ApiResponse<null> = {
     success: false,
-    error: err.message || 'Error interno del servidor',
-    message: err.message || 'Error interno del servidor',
-    ...(err.details && { details: err.details }),
+    error: safeMessage,
+    message: safeMessage,
+    ...(err.details && (!isProduction || err.isOperational) ? { details: err.details } : {}),
     ...(!isProduction && err.stack ? { stack: err.stack } : {}),
   };
 

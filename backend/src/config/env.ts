@@ -9,7 +9,10 @@ dotenv.config({ path: path.resolve(__dirname, '../../.env') });
 export const config = {
   port: parseInt(process.env.PORT || '4000', 10),
   nodeEnv: process.env.NODE_ENV || 'development',
-  corsOrigin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : '*',
+  // En produccion, sin CORS_ORIGIN explicito se bloquean origenes cruzados (fail-closed).
+  corsOrigin: process.env.CORS_ORIGIN
+    ? process.env.CORS_ORIGIN.split(',').map((o) => o.trim()).filter(Boolean)
+    : (process.env.NODE_ENV === 'production' ? [] : '*'),
   databaseUrl: process.env.DATABASE_URL || 'postgresql://postgres:postgres@127.0.0.1:54322/postgres',
   supabase: {
     url: process.env.SUPABASE_URL || 'http://127.0.0.1:54321',
@@ -20,7 +23,9 @@ export const config = {
     // de la URL publica. Validar el issuer contra `url` rechazaba TODOS los
     // tokens en produccion.
     publicUrl: process.env.SUPABASE_PUBLIC_URL || process.env.SUPABASE_URL || 'http://127.0.0.1:54321',
+    storageUrl: process.env.SUPABASE_STORAGE_URL || '',
     anonKey: process.env.SUPABASE_ANON_KEY || '',
+    serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
     // Secret de firma JWT de GoTrue. Permite validar el access token del PWA
     // de forma local (HS256) sin depender de una llamada de red al Auth server.
     jwtSecret: process.env.SUPABASE_JWT_SECRET || '',
@@ -54,7 +59,7 @@ export const config = {
   },
   frappe: {
     url: process.env.FRAPPE_URL || 'http://localhost:8000',
-    apiKey: process.env.FRAPPE_API_KEY || 'cfca46821d16dd1',
-    apiSecret: process.env.FRAPPE_API_SECRET || 'f2dc93e85da4cc9',
+    apiKey: process.env.FRAPPE_API_KEY || '',
+    apiSecret: process.env.FRAPPE_API_SECRET || '',
   },
 };
