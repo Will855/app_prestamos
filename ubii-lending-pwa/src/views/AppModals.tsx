@@ -7,7 +7,6 @@ import { P2PTransferModal } from '../components/P2PTransferModal';
 import { ReceivePaymentModal } from '../components/ReceivePaymentModal';
 import { BinancePayModal } from '../components/BinancePayModal';
 import { NotificationsDrawer } from '../components/NotificationsDrawer';
-import { AdminBackofficeModal } from '../components/AdminBackofficeModal';
 import { UserCreditProfile, Mission } from '../types';
 import { useUbiiLoans, useUbiiTransfers, useUbiiAppData } from '../hooks';
 
@@ -23,7 +22,6 @@ interface AppModalsProps {
   transfers: ReturnType<typeof useUbiiTransfers>;
   appData: ReturnType<typeof useUbiiAppData>;
   missions?: Mission[];
-  onAdminActionComplete: () => void;
 }
 
 export function AppModals({
@@ -32,7 +30,6 @@ export function AppModals({
   transfers,
   appData,
   missions = DEFAULT_MISSIONS,
-  onAdminActionComplete,
 }: AppModalsProps) {
   const pendingInstallment = loans.activeLoan?.installments.find((i) => i.status !== 'paid') || null;
 
@@ -96,14 +93,6 @@ export function AppModals({
         onClose={() => appData.setIsNotificationsOpen(false)}
         profileId={user.id}
         onNotificationsUpdated={appData.refreshAppData}
-      />
-
-      <AdminBackofficeModal
-        isOpen={appData.isAdminBackofficeOpen}
-        onClose={() => appData.setIsAdminBackofficeOpen(false)}
-        onActionComplete={onAdminActionComplete}
-        reviewerId={user.id}
-        reviewerName={user.name}
       />
     </>
   );

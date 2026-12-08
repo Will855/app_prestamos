@@ -90,28 +90,26 @@ export const BinancePayModal: React.FC<BinancePayModalProps> = ({
     setPayError(null);
 
     try {
-      if (binanceOrder?.orderId) {
-        try {
-          const statusRes = await apiService.getBinanceOrderStatus(binanceOrder.orderId);
-          if (statusRes && statusRes.status === 'PAID') {
-            setPaySuccess(true);
-            confetti({ particleCount: 80, spread: 60 });
-            if (onPaymentSuccess) {
-              onPaymentSuccess(binanceOrder.orderId, parsedPayAmount);
-            }
-            return;
-          }
-        } catch {
-          // Si aún no ha procesado el webhook o modo simulación
-        }
+      if (!binanceOrder?.orderId) {
+        setPayError('No hay una orden de Binance Pay activa.');
+        return;
       }
 
-      // Confirmación exitosa
-      setPaySuccess(true);
-      confetti({ particleCount: 80, spread: 60 });
-      if (onPaymentSuccess && binanceOrder) {
-        onPaymentSuccess(binanceOrder.orderId, parsedPayAmount);
+      const statusRes = await apiService.getBinanceOrderStatus(binanceOrder.orderId);
+      if (statusRes && statusRes.status === 'PAID') {
+        setPaySuccess(true);
+        confetti({ particleCount: 80, spread: 60 });
+        if (onPaymentSuccess) {
+          onPaymentSuccess(binanceOrder.orderId, parsedPayAmount);
+        }
+        return;
       }
+
+      setPayError(
+        `Estado actual de la orden: ${statusRes?.status || 'PENDIENTE'}. Completa el pago en Binance y vuelve a verificar.`
+      );
+    } catch (err: any) {
+      setPayError(err?.message || 'No se pudo verificar el estado de la orden con el servidor.');
     } finally {
       setIsVerifying(false);
     }

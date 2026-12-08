@@ -6,12 +6,14 @@ import { HomeView, LoansView, HistoryView, ProfileView, AppModals } from './view
 import { StaffHomeView } from './views/StaffHomeView';
 import { StaffPortfolioView } from './views/StaffPortfolioView';
 import { StaffCollectionModal } from './components/StaffCollectionModal';
+import { AdminBackofficeModal } from './components/AdminBackofficeModal';
 import { useUbiiAuth, useUbiiLoans, useUbiiTransfers, useUbiiAppData } from './hooks';
 import { staffService, type StaffLoan } from './services/staffService';
 import {
   Zap,
   Banknote as BanknoteIcon,
   AlertTriangle as AlertIcon,
+  ShieldCheck,
   LogOut as LogOutIcon,
 } from 'lucide-react';
 
@@ -21,6 +23,7 @@ export function App() {
   const [currentTab, setCurrentTab] = useState<NavTab>('home');
   const [staffTab, setStaffTab] = useState<StaffTab>('staffHome');
   const [staffMode, setStaffMode] = useState(false);
+  const [staffRole, setStaffRole] = useState<string | null>(null);
   const [collectionLoan, setCollectionLoan] = useState<StaffLoan | null>(null);
   const appData = useUbiiAppData();
 
@@ -38,6 +41,7 @@ export function App() {
       transfers.setTransactions([]);
       setCurrentTab('home');
       setStaffMode(false);
+      setStaffRole(null);
       setStaffTab('staffHome');
     },
     onToast: appData.showToast,
@@ -79,13 +83,20 @@ export function App() {
     const checkStaff = async () => {
       if (!auth.isAuthenticated || auth.isDemoMode) {
         setStaffMode(false);
+        setStaffRole(null);
         return;
       }
       try {
-        await staffService.getIdentity();
-        if (!cancelled) setStaffMode(true);
+        const identity = await staffService.getIdentity();
+        if (!cancelled) {
+          setStaffMode(true);
+          setStaffRole(identity.role);
+        }
       } catch (err: any) {
-        if (!cancelled) setStaffMode(false);
+        if (!cancelled) {
+          setStaffMode(false);
+          setStaffRole(null);
+        }
       }
     };
 
@@ -145,6 +156,8 @@ export function App() {
         <StaffBottomNav
           currentTab={staffTab}
           onChangeTab={setStaffTab}
+          canOpenBackoffice={staffRole === 'admin' || staffRole === 'supervisor' || staffRole === 'analyst'}
+          onOpenBackoffice={() => appData.setIsAdminBackofficeOpen(true)}
           onLogout={auth.handleLogout}
         />
 
@@ -154,6 +167,14 @@ export function App() {
           loan={collectionLoan}
           onToast={appData.showToast}
           onCompleted={() => setCollectionLoan(null)}
+        />
+
+        <AdminBackofficeModal
+          isOpen={appData.isAdminBackofficeOpen}
+          onClose={() => appData.setIsAdminBackofficeOpen(false)}
+          onActionComplete={() => appData.refreshAppData()}
+          reviewerId={auth.user.id}
+          reviewerName={auth.user.name}
         />
       </div>
     );
@@ -224,10 +245,6 @@ export function App() {
         loans={loans}
         transfers={transfers}
         appData={appData}
-        onAdminActionComplete={() => {
-          if (auth.user.authUserId) auth.loadSupabaseUserData(auth.user.authUserId);
-          appData.refreshAppData();
-        }}
       />
     </div>
   );
@@ -239,10 +256,14 @@ export function App() {
 function StaffBottomNav({
   currentTab,
   onChangeTab,
+  canOpenBackoffice,
+  onOpenBackoffice,
   onLogout,
 }: {
   currentTab: StaffTab;
   onChangeTab: (tab: StaffTab) => void;
+  canOpenBackoffice?: boolean;
+  onOpenBackoffice?: () => void;
   onLogout: () => void;
 }) {
   const tabs = [
@@ -277,6 +298,16 @@ function StaffBottomNav({
             </button>
           );
         })}
+        {canOpenBackoffice && onOpenBackoffice && (
+          <button
+            onClick={onOpenBackoffice}
+            className="flex-1 py-1.5 flex flex-col items-center justify-center rounded-2xl text-slate-400 hover:text-ubii-cyan transition"
+            title="Mesa de Control (KYC y Pagos)"
+          >
+            <ShieldCheck className="w-5 h-5" />
+            <span className="text-[10px] font-semibold mt-2">Control</span>
+          </button>
+        )}
         <button
           onClick={onLogout}
           className="flex-1 py-1.5 flex flex-col items-center justify-center rounded-2xl text-slate-400 hover:text-rose-400 transition"

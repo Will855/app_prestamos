@@ -236,7 +236,10 @@ export async function cacheSnapshot(
   payload: unknown,
   extra: Record<string, unknown> = {}
 ): Promise<void> {
-  await table.put({ id: key, fetchedAt: Date.now(), payload, ...extra });
+  const keyPath = typeof table.schema?.primKey?.keyPath === 'string'
+    ? table.schema.primKey.keyPath
+    : 'id';
+  await table.put({ [keyPath]: key, fetchedAt: Date.now(), payload, ...extra });
 }
 
 /**

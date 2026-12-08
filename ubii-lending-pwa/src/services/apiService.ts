@@ -594,4 +594,45 @@ export const apiService = {
     }
     return data.data;
   },
+
+  /**
+   * 14. Reglas de gamificación y niveles editables
+   */
+  async getGamificationRules(): Promise<GamificationRules> {
+    const res = await authFetch(`${BACKEND_URL}/gamification/rules`);
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || data.message || 'No se pudieron cargar las reglas de gamificación.');
+    }
+    return data.data as GamificationRules;
+  },
+
+  async updateGamificationRules(rules: GamificationRules): Promise<GamificationRules> {
+    const res = await authFetch(`${BACKEND_URL}/gamification/rules`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(rules),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || data.message || 'Error al guardar reglas de gamificación.');
+    }
+    return data.data as GamificationRules;
+  },
 };
+
+export interface GamificationTierRule {
+  id: string;
+  label: string;
+  limit: number;
+  required_streak: number;
+  min_score: number;
+  description?: string;
+}
+
+export interface GamificationRules {
+  points_per_installment: number;
+  max_score: number;
+  tiers: GamificationTierRule[];
+  tier_interest?: Record<string, number>;
+}

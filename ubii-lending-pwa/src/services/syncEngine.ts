@@ -95,7 +95,7 @@ export async function queueRequest(
 async function pushOperation(op: QueuedOperation): Promise<boolean> {
   const token = await getAccessToken();
   if (!token) {
-    await markFailed(op.id!, 'Sin sesion activa.', false);
+    await markFailed(op.id!, 'Sin sesion activa. Se reintentara al iniciar sesion.', true);
     return false;
   }
 
@@ -124,7 +124,7 @@ async function pushOperation(op: QueuedOperation): Promise<boolean> {
       /* la respuesta no es JSON: se usa el status */
     }
 
-    const retryable = RETRYABLE_STATUS.has(res.status);
+    const retryable = RETRYABLE_STATUS.has(res.status) || res.status === 401;
     await markFailed(op.id!, message, retryable);
     return false;
   } catch (err: any) {

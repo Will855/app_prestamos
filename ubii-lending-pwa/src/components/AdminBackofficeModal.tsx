@@ -12,9 +12,15 @@ import {
   ZoomIn,
   Building2,
   DollarSign,
-  FileText
+  FileText,
+  Trophy,
+  Save,
+  TrendingUp,
+  Award,
+  Minus,
+  Plus
 } from 'lucide-react';
-import { apiService, PendingKycItem, PendingPaymentItem } from '../services/apiService';
+import { apiService, PendingKycItem, PendingPaymentItem, GamificationRules } from '../services/apiService';
 
 interface AdminBackofficeModalProps {
   isOpen: boolean;
@@ -24,6 +30,52 @@ interface AdminBackofficeModalProps {
   reviewerName?: string;
 }
 
+const NumberStepper: React.FC<{
+  value: number;
+  min?: number;
+  max?: number;
+  step?: number;
+  prefix?: string;
+  onChange: (val: number) => void;
+}> = ({ value, min = 0, max, step = 1, prefix, onChange }) => {
+  const clamp = (n: number) => {
+    const low = Math.max(min, n);
+    return max !== undefined ? Math.min(max, low) : low;
+  };
+  return (
+    <div className="flex items-center rounded-xl bg-slate-950/85 border border-white/10 focus-within:border-ubii-cyan transition overflow-hidden">
+      <button
+        type="button"
+        onClick={() => onChange(clamp(value - step))}
+        className="px-2 py-2 text-slate-400 hover:text-white hover:bg-white/5 active:bg-white/10 transition shrink-0"
+        aria-label="Disminuir"
+      >
+        <Minus className="w-3.5 h-3.5" />
+      </button>
+      <div className="flex-1 flex items-center justify-center min-w-0">
+        {prefix && <span className="text-[11px] font-bold text-slate-400 mr-0.5">{prefix}</span>}
+        <input
+          type="number"
+          min={min}
+          max={max}
+          step={step}
+          value={value}
+          onChange={(e) => onChange(clamp(Number(e.target.value || 0)))}
+          className="w-full py-1.5 bg-transparent text-center text-xs font-bold text-white outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+        />
+      </div>
+      <button
+        type="button"
+        onClick={() => onChange(clamp(value + step))}
+        className="px-2 py-2 text-slate-400 hover:text-ubii-cyan hover:bg-white/5 active:bg-white/10 transition shrink-0"
+        aria-label="Aumentar"
+      >
+        <Plus className="w-3.5 h-3.5" />
+      </button>
+    </div>
+  );
+};
+
 export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
   isOpen,
   onClose,
@@ -32,7 +84,12 @@ export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
   reviewerName,
 }) => {
 
-  const [activeTab, setActiveTab] = useState<'kyc' | 'payments'>('kyc');
+  const [activeTab, setActiveTab] = useState<'kyc' | 'payments' | 'gamification'>('kyc');
+
+  // Gamification state
+  const [gamificationRules, setGamificationRules] = useState<GamificationRules | null>(null);
+  const [isRulesLoading, setIsRulesLoading] = useState<boolean>(false);
+  const [isSavingRules, setIsSavingRules] = useState<boolean>(false);
 
   // KYC state
   const [kycList, setKycList] = useState<PendingKycItem[]>([]);
@@ -78,11 +135,39 @@ export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
     }
   }, []);
 
+  const loadGamificationRules = useCallback(async () => {
+    setIsRulesLoading(true);
+    try {
+      const rules = await apiService.getGamificationRules();
+      setGamificationRules(rules);
+    } catch (e: any) {
+      console.warn('Error loading gamification rules:', e);
+    } finally {
+      setIsRulesLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
-    if (!isOpen) return;    
+    if (!isOpen) return;
     loadKyc();
     loadPayments();
-  }, [loadKyc, loadPayments]);
+    loadGamificationRules();
+  }, [isOpen, loadKyc, loadPayments, loadGamificationRules]);
+
+  const handleSaveRules = async () => {
+    if (!gamificationRules) return;
+    setIsSavingRules(true);
+    try {
+      const updated = await apiService.updateGamificationRules(gamificationRules);
+      setGamificationRules(updated);
+      showFeedback('Reglas de gamificación actualizadas en vivo.');
+      if (onActionComplete) onActionComplete();
+    } catch (err: any) {
+      showFeedback(err.message || 'Error guardando reglas de gamificación', 'error');
+    } finally {
+      setIsSavingRules(false);
+    }
+  };
 
   // Handle KYC Approval
   const handleApproveKyc = async (item: PendingKycItem) => {
@@ -250,6 +335,19 @@ export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
             }`}>
               {paymentList.length}
             </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('gamification')}
+            className={`flex-1 py-2.5 rounded-2xl flex items-center justify-center gap-2 transition ${
+              activeTab === 'gamification'
+                ? 'bg-gradient-to-r from-ubii-purple to-ubii-cyan text-black shadow-md'
+                : 'bg-ubii-cardElevated text-slate-400 hover:text-white'
+            }`}
+          >
+            <Trophy className="w-4 h-4" />
+            <span>Reglas</span>
           </button>
         </div>
 
@@ -462,6 +560,272 @@ export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
                 </div>
               ))
             )}
+          </div>
+        )}
+
+        {/* TAB 3: GAMIFICATION RULES EDITOR */}
+        {activeTab === 'gamification' && (
+          <div className="flex-1 overflow-y-auto space-y-4 pr-1 no-scrollbar py-2">
+            {isRulesLoading || !gamificationRules ? (
+              <div className="py-12 text-center text-xs text-slate-400 space-y-2">
+                <RefreshCw className="w-6 h-6 animate-spin mx-auto text-ubii-cyan" />
+                <p>Cargando reglas de gamificación...</p>
+              </div>
+            ) : (() => {
+              const defaultRates: Record<string, number> = {
+                bronce: 0,
+                plata: 0.035,
+                oro: 0.02,
+                platino: 0.01,
+              };
+              const rates = gamificationRules.tier_interest || defaultRates;
+              const tiers = gamificationRules.tiers;
+              const topTier = tiers[tiers.length - 1];
+              const totalCuotasTop = topTier ? topTier.required_streak : 0;
+
+              let totalProfitBeforeTop = 0;
+              const tierMetrics = tiers.map((tier, idx) => {
+                const rate = Number(rates[tier.id] ?? defaultRates[tier.id] ?? 0);
+                const profitPer4wLoan = Number((tier.limit * rate).toFixed(2));
+                const nextTier = tiers[idx + 1];
+                const installmentsInTier = nextTier
+                  ? Math.max(0, nextTier.required_streak - tier.required_streak)
+                  : 4;
+                const loansInTier = installmentsInTier / 4;
+                const tierProfit = Number((loansInTier * profitPer4wLoan).toFixed(2));
+                if (nextTier) totalProfitBeforeTop += tierProfit;
+                return {
+                  rate,
+                  profitPer4wLoan,
+                  installmentsInTier,
+                  tierProfit,
+                  isTop: !nextTier,
+                };
+              });
+
+              const platinoCycleProfit = tierMetrics[tierMetrics.length - 1]?.profitPer4wLoan || 0;
+              const isFastClimb = totalCuotasTop < 20;
+
+              const tierStyles: Record<string, { border: string; badge: string; accent: string }> = {
+                bronce: {
+                  border: 'border-amber-600/40 bg-gradient-to-br from-amber-950/30 to-ubii-cardElevated',
+                  badge: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
+                  accent: 'text-amber-400',
+                },
+                plata: {
+                  border: 'border-slate-400/35 bg-gradient-to-br from-slate-800/40 to-ubii-cardElevated',
+                  badge: 'bg-slate-400/20 text-slate-200 border-slate-400/30',
+                  accent: 'text-slate-200',
+                },
+                oro: {
+                  border: 'border-yellow-400/40 bg-gradient-to-br from-yellow-950/25 to-ubii-cardElevated',
+                  badge: 'bg-yellow-500/20 text-yellow-300 border-yellow-500/30',
+                  accent: 'text-yellow-400',
+                },
+                platino: {
+                  border: 'border-ubii-cyan/40 bg-gradient-to-br from-ubii-purpleDark/40 to-ubii-cardElevated',
+                  badge: 'bg-ubii-cyan/20 text-ubii-cyan border-ubii-cyan/30',
+                  accent: 'text-ubii-cyan',
+                },
+              };
+
+              return (
+                <div className="space-y-4">
+                  {/* Proyección financiera en vivo */}
+                  <div className="p-4 rounded-2xl bg-gradient-to-br from-ubii-purpleDark/50 via-ubii-cardElevated to-slate-900 border border-ubii-cyan/30 shadow-lg space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <div className="w-8 h-8 rounded-xl bg-emerald-500/20 flex items-center justify-center text-emerald-400">
+                          <TrendingUp className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <span className="text-xs font-extrabold text-white block">
+                            Proyección de Ganancias por Cliente
+                          </span>
+                          <span className="text-[10px] text-slate-400">
+                            Calculado en vivo con préstamos de 4 semanas al cupo máximo
+                          </span>
+                        </div>
+                      </div>
+                      <span
+                        className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold border ${
+                          isFastClimb
+                            ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
+                            : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                        }`}
+                      >
+                        {isFastClimb ? 'Riesgo: ascenso rápido' : 'Esquema sostenible'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <div className="p-2.5 rounded-xl bg-black/30 border border-white/5">
+                        <span className="text-[10px] text-slate-400 block">Ganancia hasta Platino</span>
+                        <span className="text-sm font-black text-emerald-400">
+                          +${totalProfitBeforeTop.toFixed(2)}
+                        </span>
+                        <span className="text-[9px] text-slate-500 block">en {totalCuotasTop} cuotas</span>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-black/30 border border-white/5">
+                        <span className="text-[10px] text-slate-400 block">Por ciclo en Platino</span>
+                        <span className="text-sm font-black text-ubii-cyan">
+                          +${platinoCycleProfit.toFixed(2)}
+                        </span>
+                        <span className="text-[9px] text-slate-500 block">cada 4 semanas</span>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-black/30 border border-white/5">
+                        <span className="text-[10px] text-slate-400 block">Techo por cuota</span>
+                        <span className="text-sm font-black text-white">
+                          +{gamificationRules.points_per_installment} pts
+                        </span>
+                        <span className="text-[9px] text-slate-500 block">máx {gamificationRules.max_score} pts</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Parámetros globales de puntuación */}
+                  <div className="grid grid-cols-2 gap-3 p-4 rounded-2xl bg-ubii-cardElevated border border-white/10">
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-300 block mb-1.5">
+                        Puntos por cuota saldada
+                      </label>
+                      <NumberStepper
+                        value={gamificationRules.points_per_installment}
+                        min={0}
+                        max={500}
+                        step={5}
+                        onChange={(val) =>
+                          setGamificationRules({
+                            ...gamificationRules,
+                            points_per_installment: Math.round(val),
+                          })
+                        }
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-300 block mb-1.5">
+                        Score máximo
+                      </label>
+                      <NumberStepper
+                        value={gamificationRules.max_score}
+                        min={100}
+                        max={10000}
+                        step={50}
+                        onChange={(val) =>
+                          setGamificationRules({
+                            ...gamificationRules,
+                            max_score: Math.round(val),
+                          })
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  {/* Tarjetas por nivel */}
+                  <div className="space-y-3">
+                    {tiers.map((tier, idx) => {
+                      const style = tierStyles[tier.id] || tierStyles.bronce;
+                      const m = tierMetrics[idx];
+                      return (
+                        <div
+                          key={tier.id}
+                          className={`p-4 rounded-2xl border ${style.border} space-y-3 transition`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <Award className={`w-4 h-4 ${style.accent}`} />
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase border ${style.badge}`}>
+                                {tier.id}
+                              </span>
+                              <span className="text-[10px] text-slate-400">
+                                Tasa {(m.rate * 100).toFixed(1)}%/mes
+                              </span>
+                            </div>
+                            <input
+                              type="text"
+                              value={tier.label}
+                              onChange={(e) => {
+                                const next = [...tiers];
+                                next[idx] = { ...tier, label: e.target.value };
+                                setGamificationRules({ ...gamificationRules, tiers: next });
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-slate-950/70 border border-white/10 focus:border-ubii-cyan outline-none text-xs font-semibold text-white w-48 text-right"
+                            />
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-2">
+                            <div>
+                              <label className="text-[10px] text-slate-400 block mb-1">Cupo ($ USD)</label>
+                              <NumberStepper
+                                value={tier.limit}
+                                min={1}
+                                step={10}
+                                prefix="$"
+                                onChange={(val) => {
+                                  const next = [...tiers];
+                                  next[idx] = { ...tier, limit: Number(val.toFixed(2)) };
+                                  setGamificationRules({ ...gamificationRules, tiers: next });
+                                }}
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] text-slate-400 block mb-1">Cuotas req.</label>
+                              <NumberStepper
+                                value={tier.required_streak}
+                                min={0}
+                                step={1}
+                                onChange={(val) => {
+                                  const next = [...tiers];
+                                  next[idx] = { ...tier, required_streak: Math.round(val) };
+                                  setGamificationRules({ ...gamificationRules, tiers: next });
+                                }}
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] text-slate-400 block mb-1">Score mín.</label>
+                              <NumberStepper
+                                value={tier.min_score}
+                                min={0}
+                                max={gamificationRules.max_score}
+                                step={25}
+                                onChange={(val) => {
+                                  const next = [...tiers];
+                                  next[idx] = { ...tier, min_score: Math.round(val) };
+                                  setGamificationRules({ ...gamificationRules, tiers: next });
+                                }}
+                              />
+                            </div>
+                          </div>
+
+                          {/* Ganancia estimada en este nivel */}
+                          <div className="flex items-center justify-between pt-2 border-t border-white/5 text-[11px]">
+                            <span className="text-slate-400">
+                              Ganancia por préstamo (4 sem.):{' '}
+                              <strong className="text-white">${m.profitPer4wLoan.toFixed(2)}</strong>
+                            </span>
+                            <span className="text-emerald-400 font-bold">
+                              {m.isTop
+                                ? `+$${m.tierProfit.toFixed(2)} / ciclo`
+                                : `+$${m.tierProfit.toFixed(2)} (${m.installmentsInTier} cuotas)`}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isSavingRules}
+                    onClick={handleSaveRules}
+                    className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-ubii-purple to-ubii-cyan text-black font-extrabold text-xs flex items-center justify-center gap-2 hover:opacity-95 transition shadow-lg disabled:opacity-50"
+                  >
+                    <Save className="w-4 h-4" />
+                    <span>{isSavingRules ? 'Guardando...' : 'Guardar Reglas de Gamificación'}</span>
+                  </button>
+                </div>
+              );
+            })()}
           </div>
         )}
 

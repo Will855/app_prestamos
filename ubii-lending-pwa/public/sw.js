@@ -87,8 +87,10 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(SHELL_CACHE).then((cache) => cache.put('/index.html', copy));
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(SHELL_CACHE).then((cache) => cache.put('/index.html', copy));
+          }
           return response;
         })
         .catch(() =>
@@ -114,6 +116,10 @@ self.addEventListener('fetch', (event) => {
   //     con la lista de RUTAS_PUBLICAS, no con la presencia del token.
   //   - Rutas PRIVADAS: NUNCA se cachean. Sin conexion, el PWA lee de
   //     IndexedDB (Dexie), que si tiene la cache por usuario.
+  if (url.pathname.startsWith('/rest/v1/') || url.pathname.startsWith('/auth/v1/')) {
+    return;
+  }
+
   if (url.pathname.startsWith('/api/')) {
     const isPublic = RUTAS_PUBLICAS.some((r) => url.pathname.startsWith(r));
 

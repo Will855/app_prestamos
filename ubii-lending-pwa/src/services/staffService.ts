@@ -174,7 +174,17 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const staffService = {
   /** Identidad y rol del prestamista autenticado. */
   async getIdentity(): Promise<StaffIdentity> {
-    return request<StaffIdentity>('/staff/me');
+    try {
+      const identity = await request<StaffIdentity>('/staff/me');
+      await cacheSnapshot(db.meta, 'staff:identity', identity).catch(() => {});
+      return identity;
+    } catch (err) {
+      if (!navigator.onLine) {
+        const cached = await readSnapshot<StaffIdentity>(db.meta, 'staff:identity');
+        if (cached) return cached.payload;
+      }
+      throw err;
+    }
   },
 
   /** Cartera: totales, saldo y actividad del dia. */
@@ -206,9 +216,9 @@ export const staffService = {
       return data;
     } catch (err) {
       if (!navigator.onLine) {
-        const cached = await readSnapshot<StaffBorrower[]>(db.borrowers, 'all');
-        if (cached) {
-          const all = cached.payload;
+        const rows = await db.borrowers.toArray();
+        if (rows.length > 0) {
+          const all = rows.map((r) => r.payload as StaffBorrower);
           return search
             ? all.filter((b) =>
                 [b.full_name, b.email, b.cedula_number, b.phone].some((f) =>

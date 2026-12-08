@@ -93,6 +93,34 @@ export const authService = {
   },
 
   /**
+   * Sube una imagen dataURL al bucket privado kyc-documents evitando almacenar blobs base64 en Postgres.
+   */
+  async uploadKycImageToBucket(authUserId: string, kind: 'cedula' | 'selfie', dataUrl: string): Promise<string> {
+    if (!dataUrl.startsWith('data:image/')) return dataUrl;
+    const match = dataUrl.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,(.+)$/i);
+    if (!match) return dataUrl;
+
+    const mimeType = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
+    const ext = mimeType.split('/')[1] === 'jpeg' ? 'jpg' : mimeType.split('/')[1];
+    const binary = atob(match[2]);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const blob = new Blob([bytes], { type: mimeType });
+    const objectPath = `${authUserId}/${kind}_${Date.now()}.${ext}`;
+
+    const { error } = await supabase.storage
+      .from('kyc-documents')
+      .upload(objectPath, blob, { contentType: mimeType, upsert: false });
+
+    if (error) {
+      throw new Error(`Error subiendo imagen ${kind} al bucket seguro: ${error.message}`);
+    }
+    return `storage://kyc-documents/${objectPath}`;
+  },
+
+  /**
    * Submit KYC photos (Cédula + Selfie) to manual review queue with IP & device fingerprint
    */
   async submitKyc(
@@ -102,10 +130,26 @@ export const authService = {
     ipAddress?: string,
     deviceFingerprint?: string
   ) {
+    let finalDocUrl = documentPhoto;
+    let finalSelfieUrl = selfiePhoto;
+
+    const sessionUser = await this.getCurrentSession();
+    if (sessionUser?.id) {
+      try {
+        [finalDocUrl, finalSelfieUrl] = await Promise.all([
+          this.uploadKycImageToBucket(sessionUser.id, 'cedula', documentPhoto),
+          this.uploadKycImageToBucket(sessionUser.id, 'selfie', selfiePhoto),
+        ]);
+      } catch (storageErr) {
+        // Fallback seguro solo si el endpoint de storage no esta disponible en local
+        console.warn('[KYC] Storage no disponible, usando validacion RPC acotada:', storageErr);
+      }
+    }
+
     const { data, error } = await supabase.rpc('submit_ubii_kyc', {
       p_profile_id: profileId,
-      p_document_photo: documentPhoto,
-      p_selfie_photo: selfiePhoto,
+      p_document_photo: finalDocUrl,
+      p_selfie_photo: finalSelfieUrl,
       p_ip_address: ipAddress || null,
       p_device_fingerprint: deviceFingerprint || null,
     });

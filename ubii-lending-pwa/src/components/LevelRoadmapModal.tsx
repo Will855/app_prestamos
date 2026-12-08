@@ -1,6 +1,7 @@
-import React from 'react';
-import { X, Trophy, CheckCircle2, Lock, Sparkles, Flame, Star } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { X, Trophy, CheckCircle2, Lock, Flame, Star } from 'lucide-react';
 import { UserCreditProfile, Mission } from '../types';
+import { apiService, GamificationTierRule } from '../services/apiService';
 
 interface LevelRoadmapModalProps {
   isOpen: boolean;
@@ -15,42 +16,49 @@ export const LevelRoadmapModal: React.FC<LevelRoadmapModalProps> = ({
   user,
   missions,
 }) => {
+  const [ruleTiers, setRuleTiers] = useState<GamificationTierRule[] | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    apiService
+      .getGamificationRules()
+      .then((rules) => {
+        if (!cancelled && Array.isArray(rules.tiers)) {
+          setRuleTiers(rules.tiers);
+        }
+      })
+      .catch(() => {
+        // Fallback silencioso a valores locales si no hay red
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
-  const tiers = [
-    {
-      id: 'bronce',
-      name: 'Nivel 1: Semilla',
-      limit: '$30 - $50',
-      description: 'Línea de arranque para nuevos prestatarios.',
-      unlocked: true,
-      current: user.tier === 'bronce',
-    },
-    {
-      id: 'plata',
-      name: 'Nivel 2: Crecimiento (Plata)',
-      limit: '$100 - $150',
-      description: 'Requiere 3 pagos puntuales consecutivos.',
-      unlocked: user.tier === 'plata' || user.tier === 'oro' || user.tier === 'platino',
-      current: user.tier === 'plata',
-    },
-    {
-      id: 'oro',
-      name: 'Nivel 3: Consolidación (Oro)',
-      limit: '$250 - $400',
-      description: 'Desbloquea tasas preferenciales y plazos de 60 días.',
-      unlocked: user.tier === 'oro' || user.tier === 'platino',
-      current: user.tier === 'oro',
-    },
-    {
-      id: 'platino',
-      name: 'Nivel 4: Líder (Platino)',
-      limit: '$500 - $1,000+',
-      description: 'Crédito premium de alta rotación para comercios.',
-      unlocked: user.tier === 'platino',
-      current: user.tier === 'platino',
-    },
+  const fallbackTiers: GamificationTierRule[] = [
+    { id: 'bronce', label: 'Nivel 1: Semilla', limit: 50, required_streak: 0, min_score: 0, description: 'Línea de arranque para nuevos prestatarios.' },
+    { id: 'plata', label: 'Nivel 2: Crecimiento (Plata)', limit: 150, required_streak: 12, min_score: 450, description: 'Requiere historial sólido de pagos puntuales.' },
+    { id: 'oro', label: 'Nivel 3: Consolidación (Oro)', limit: 400, required_streak: 24, min_score: 650, description: 'Desbloquea tasas preferenciales y mayores plazos.' },
+    { id: 'platino', label: 'Nivel 4: Líder (Platino)', limit: 1000, required_streak: 48, min_score: 850, description: 'Crédito premium de alta rotación.' },
   ];
+
+  const sourceTiers = ruleTiers && ruleTiers.length > 0 ? ruleTiers : fallbackTiers;
+  const currentIdx = sourceTiers.findIndex((t) => t.id === user.tier);
+
+  const tiers = sourceTiers.map((t, idx) => ({
+    id: t.id,
+    name: t.label,
+    limit: `$${Number(t.limit).toLocaleString('en-US', { maximumFractionDigits: 2 })}`,
+    description:
+      t.required_streak > 0
+        ? `Requiere ${t.required_streak} cuotas saldadas${t.min_score > 0 ? ` y ${t.min_score} pts` : ''}. ${t.description || ''}`.trim()
+        : t.description || 'Línea de arranque.',
+    unlocked: currentIdx >= 0 ? idx <= currentIdx : t.id === 'bronce',
+    current: user.tier === t.id,
+  }));
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/85 backdrop-blur-sm animate-fade-in">
