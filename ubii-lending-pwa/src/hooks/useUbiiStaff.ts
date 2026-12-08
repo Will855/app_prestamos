@@ -11,6 +11,7 @@ import {
 import { subscribeToQueue } from '../services/syncEngine';
 import { readSnapshot } from '../services/localDb';
 import { db } from '../services/localDb';
+import { formatUSD } from '../utils/format';
 
 interface UseUbiiStaffProps {
   onToast?: (msg: string) => void;
@@ -189,7 +190,7 @@ export function useUbiiStaff({ onToast }: UseUbiiStaffProps = {}) {
       });
       await refreshAll();
       toastRef.current?.(
-        `💰 Credito $${params.amount.toFixed(2)} otorgado. Numero ${result.loanNumber}.`
+        `Crédito de ${formatUSD(params.amount)} otorgado. Número ${result.loanNumber}.`
       );
       return result;
     },
@@ -210,7 +211,7 @@ export function useUbiiStaff({ onToast }: UseUbiiStaffProps = {}) {
     }) => {
       const result = await staffService.registerCollection(params);
       await refreshAll();
-      toastRef.current?.(`✅ Cobranza de $${params.amount.toFixed(2)} registrada.`);
+      toastRef.current?.(`Cobranza de ${formatUSD(params.amount)} registrada.`);
       return result;
     },
     [refreshAll]

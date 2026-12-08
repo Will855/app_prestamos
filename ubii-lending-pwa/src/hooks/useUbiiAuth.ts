@@ -107,7 +107,7 @@ export function useUbiiAuth({
           () => {
             if (user.authUserId) {
               loadSupabaseUserData(user.authUserId);
-              callbacksRef.current.onToast?.('⚡ Sincronización de línea de crédito recibida en tiempo real!');
+              callbacksRef.current.onToast?.('Línea de crédito actualizada en tiempo real.');
             }
           }
         )
@@ -117,7 +117,7 @@ export function useUbiiAuth({
           () => {
             if (user.authUserId) {
               loadSupabaseUserData(user.authUserId);
-              callbacksRef.current.onToast?.('⚡ Estado de identidad KYC actualizado en tiempo real!');
+              callbacksRef.current.onToast?.('Estado de identidad KYC actualizado en tiempo real.');
             }
           }
         )
@@ -154,7 +154,7 @@ export function useUbiiAuth({
       callbacksRef.current.onUserDataLoaded?.(dashboardData);
       setIsAuthenticated(true);
       setIsDemoMode(false);
-      callbacksRef.current.onToast?.(`🎉 ¡Bienvenido a Ubii, ${dashboardData.profile.name}!`);
+      callbacksRef.current.onToast?.(`Bienvenido a Ubii, ${dashboardData.profile.name}.`);
     }
   }, []);
 

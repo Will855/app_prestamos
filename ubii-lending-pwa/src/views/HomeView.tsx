@@ -1,13 +1,14 @@
 import React from 'react';
 import { Header } from '../components/Header';
-import { HeroCreditCard } from '../components/HeroCreditCard';
+import { CreditLedger } from '../components/CreditLedger';
 import { GamificationBar } from '../components/GamificationBar';
 import { QuickActions } from '../components/QuickActions';
 import { ActiveLoanCard } from '../components/ActiveLoanCard';
 import { UserCreditProfile, ActiveLoan, Transaction } from '../types';
-import { NavTab } from '../components/BottomNav';
-import { ArrowDownLeft, ArrowUpRight, Trophy, Scale, Send } from 'lucide-react';
+import { NavTab } from '../components/navigation/AppNav';
+import { ArrowDownLeft, ArrowUpRight, Trophy, Send } from 'lucide-react';
 import { useUbiiLoans, useUbiiTransfers, useUbiiAppData } from '../hooks';
+import { formatUSD } from '../utils/format';
 
 interface HomeViewProps {
   user: UserCreditProfile;
@@ -21,9 +22,21 @@ interface HomeViewProps {
   onNavigateTab: (tab: NavTab) => void;
 }
 
+const txIcon = (tx: Transaction) => {
+  if (tx.type === 'disbursement' || tx.type === 'transfer_received') {
+    return <ArrowDownLeft className="w-4 h-4 text-ubii-ok" strokeWidth={1.75} aria-hidden="true" />;
+  }
+  if (tx.type === 'level_up') {
+    return <Trophy className="w-4 h-4 text-ubii-brass" strokeWidth={1.75} aria-hidden="true" />;
+  }
+  if (tx.type === 'transfer_sent') {
+    return <Send className="w-4 h-4 text-ubii-accent" strokeWidth={1.75} aria-hidden="true" />;
+  }
+  return <ArrowUpRight className="w-4 h-4 text-ubii-ink" strokeWidth={1.75} aria-hidden="true" />;
+};
+
 export function HomeView({
   user,
-  isDemoMode,
   activeLoan,
   transactions,
   loans,
@@ -32,8 +45,10 @@ export function HomeView({
   onLogout,
   onNavigateTab,
 }: HomeViewProps) {
+  const recent = transactions.slice(0, 3);
+
   return (
-    <main className="animate-fade-in pb-20">
+    <section className="pb-6">
       <Header
         user={user}
         currencyMode={appData.currencyMode}
@@ -46,112 +61,96 @@ export function HomeView({
         onLogout={onLogout}
       />
 
-      <HeroCreditCard
-        user={user}
-        onRequestLoan={() => loans.setIsSimulatorOpen(true)}
-        currencyMode={appData.currencyMode}
-        bcvRate={appData.bcvRate}
-      />
+      <div className="px-4 md:px-0 pt-4 md:pt-6 grid gap-4 md:gap-6 lg:grid-cols-12">
+        <div className="lg:col-span-7 space-y-4">
+          <CreditLedger
+            user={user}
+            onRequestLoan={() => loans.setIsSimulatorOpen(true)}
+            currencyMode={appData.currencyMode}
+            bcvRate={appData.bcvRate}
+          />
 
-      <GamificationBar
-        user={user}
-        onOpenRoadmap={() => appData.setIsRoadmapOpen(true)}
-      />
-
-      <QuickActions
-        onRequestLoan={() => loans.setIsSimulatorOpen(true)}
-        onPayInstallment={() => loans.setIsPaymentOpen(true)}
-        onOpenP2P={() => transfers.setIsP2POpen(true)}
-        onOpenReceive={() => transfers.setIsReceiveOpen(true)}
-        onOpenBinancePay={() => transfers.setIsBinancePayOpen(true)}
-        onOpenSimulator={() => loans.setIsSimulatorOpen(true)}
-      />
-
-      <ActiveLoanCard
-        loan={activeLoan}
-        onPayNextInstallment={() => loans.setIsPaymentOpen(true)}
-        onViewLoanDetails={() => onNavigateTab('loans')}
-      />
-
-      {/* Recent Activity Mini List */}
-      <section className="px-5 mt-5 mb-4">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400">Actividad Reciente</h2>
-          <button
-            onClick={() => onNavigateTab('history')}
-            className="text-xs font-semibold text-ubii-cyan hover:underline"
-          >
-            Ver todo
-          </button>
+          <GamificationBar user={user} onOpenRoadmap={() => appData.setIsRoadmapOpen(true)} />
         </div>
 
-        <div className="space-y-2">
-          {transactions.length === 0 ? (
-            <div className="p-4 rounded-2xl bg-ubii-card border border-ubii-border text-center text-xs text-slate-400">
-              Sin movimientos recientes. ¡Usa tu cupo disponible para comenzar!
+        <div className="lg:col-span-5">
+          <ActiveLoanCard
+            loan={activeLoan}
+            onPayNextInstallment={() => loans.setIsPaymentOpen(true)}
+            onViewLoanDetails={() => onNavigateTab('loans')}
+          />
+        </div>
+
+        <div className="lg:col-span-12">
+          <QuickActions
+            onRequestLoan={() => loans.setIsSimulatorOpen(true)}
+            onPayInstallment={() => loans.setIsPaymentOpen(true)}
+            onOpenP2P={() => transfers.setIsP2POpen(true)}
+            onOpenReceive={() => transfers.setIsReceiveOpen(true)}
+            onOpenBinancePay={() => transfers.setIsBinancePayOpen(true)}
+            onOpenSimulator={() => loans.setIsSimulatorOpen(true)}
+          />
+        </div>
+
+        <section aria-labelledby="recent-activity-title" className="lg:col-span-7">
+          <div className="flex items-center justify-between gap-3 mb-3">
+            <h2 id="recent-activity-title" className="text-h2 text-ubii-ink">
+              Actividad reciente
+            </h2>
+            <button type="button" onClick={() => onNavigateTab('history')} className="ubii-btn-ghost -mr-3">
+              Ver todo
+            </button>
+          </div>
+
+          {recent.length === 0 ? (
+            <div className="ubii-card p-4">
+              <p className="text-body text-ubii-ink">Sin movimientos recientes.</p>
+              <p className="text-meta text-ubii-muted mt-0.5">
+                Aquí verás tus desembolsos, pagos y transferencias.
+              </p>
+              <button type="button" onClick={() => loans.setIsSimulatorOpen(true)} className="ubii-btn-secondary mt-3">
+                Solicitar desembolso
+              </button>
             </div>
           ) : (
-            transactions.slice(0, 3).map((tx) => (
-              <div
-                key={tx.id}
-                className="p-3.5 rounded-2xl bg-ubii-card border border-ubii-border flex items-center justify-between text-xs"
-              >
-                <div className="flex items-center gap-3">
-                  <div
-                    className={`w-9 h-9 rounded-xl flex items-center justify-center ${
-                      tx.type === 'disbursement' || tx.type === 'transfer_received'
-                        ? 'bg-ubii-emerald/20 text-ubii-emerald'
-                        : tx.type === 'level_up'
-                        ? 'bg-amber-500/20 text-amber-400'
-                        : tx.type === 'transfer_sent'
-                        ? 'bg-ubii-cyan/20 text-ubii-cyan'
-                        : 'bg-ubii-purple/20 text-ubii-purpleLight'
-                    }`}
-                  >
-                    {tx.type === 'disbursement' || tx.type === 'transfer_received' ? (
-                      <ArrowDownLeft className="w-4 h-4" />
-                    ) : tx.type === 'level_up' ? (
-                      <Trophy className="w-4 h-4" />
-                    ) : tx.type === 'transfer_sent' ? (
-                      <Send className="w-3.5 h-3.5" />
-                    ) : (
-                      <ArrowUpRight className="w-4 h-4" />
-                    )}
+            <ul className="ubii-card divide-y divide-ubii-border">
+              {recent.map((tx) => (
+                <li key={tx.id} className="p-3.5 flex items-center justify-between gap-3">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <span className="w-8 h-8 rounded-sm bg-ubii-inset flex items-center justify-center shrink-0">
+                      {txIcon(tx)}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-body font-semibold text-ubii-ink truncate">{tx.title}</p>
+                      <p className="text-meta text-ubii-muted truncate">{tx.description}</p>
+                    </div>
                   </div>
-                  <div>
-                    <span className="font-bold text-white block">{tx.title}</span>
-                    <span className="text-[11px] text-slate-400">{tx.description}</span>
+                  <div className="text-right shrink-0">
+                    <p
+                      className={`text-body font-semibold ubii-num ${
+                        tx.positive ? 'text-ubii-ok' : 'text-ubii-ink'
+                      }`}
+                    >
+                      {tx.positive ? '+' : '-'}
+                      {formatUSD(tx.amount)}
+                    </p>
+                    <p className="text-meta text-ubii-muted">{tx.date}</p>
                   </div>
-                </div>
-                <div className="text-right">
-                  <span
-                    className={`font-bold block ${
-                      tx.positive ? 'text-ubii-emerald' : 'text-slate-200'
-                    }`}
-                  >
-                    {tx.positive ? '+' : '-'}${Number(tx.amount).toFixed(2)}
-                  </span>
-                  <span className="text-[10px] text-slate-500">{tx.date}</span>
-                </div>
-              </div>
-            ))
+                </li>
+              ))}
+            </ul>
           )}
-        </div>
-      </section>
+        </section>
 
-      {/* Venezuelan Regulatory & SUDEBAN Compliance Footer */}
-      <footer className="px-5 py-4 mx-5 rounded-2xl bg-ubii-cardElevated/50 border border-white/5 text-[10px] text-slate-500 space-y-1.5 text-center">
-        <div className="flex items-center justify-center gap-1.5 text-slate-400 font-semibold">
-          <Scale className="w-3.5 h-3.5 text-ubii-cyan" />
-          <span>Marco Legal y Regulatorio Venezolano</span>
-        </div>
-        <p>
-          Operaciones de crédito regidas por la normativa prudencial de la <strong>Superintendencia de las Instituciones del Sector Bancario (SUDEBAN)</strong>.
-        </p>
-        <p>
-          Tasa de cambio bimonetaria fijada según las publicaciones oficiales del <strong>Banco Central de Venezuela (BCV)</strong>.
-        </p>
-      </footer>
-    </main>
+        <footer className="lg:col-span-5 text-meta text-ubii-muted space-y-1.5 lg:border-t lg:border-ubii-border lg:pt-4">
+          <p className="font-semibold text-ubii-ink">Marco regulatorio</p>
+          <p>
+            Operaciones de crédito regidas por la normativa prudencial de la Superintendencia de las
+            Instituciones del Sector Bancario (SUDEBAN).
+          </p>
+          <p>La tasa de cambio bimonetaria es la publicada por el Banco Central de Venezuela (BCV).</p>
+        </footer>
+      </div>
+    </section>
   );
 }

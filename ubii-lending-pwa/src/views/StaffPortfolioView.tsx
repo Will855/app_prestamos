@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useUbiiStaff } from '../hooks/useUbiiStaff';
 import type { StaffLoan, DelinquencyItem } from '../services/staffService';
+import { formatDate, formatUSD } from '../utils/format';
 
 interface StaffPortfolioViewProps {
   onToast?: (msg: string) => void;
@@ -19,15 +20,14 @@ interface StaffPortfolioViewProps {
 
 type TabKey = 'loans' | 'delinquency';
 
-const fmt = (n: number | string | undefined | null): string =>
-  `$${Number(n || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const fmt = formatUSD;
 
 const daysLabel = (days: number): string => {
   if (days <= 0) return 'Vence hoy';
-  if (days === 1) return '1 dia de atraso';
-  if (days < 30) return `${days} dias de atraso`;
+  if (days === 1) return '1 día de atraso';
+  if (days < 30) return `${days} días de atraso`;
   const months = Math.floor(days / 30);
-  return `${months} mes(es) de atraso`;
+  return months === 1 ? '1 mes de atraso' : `${months} meses de atraso`;
 };
 
 /**
@@ -74,68 +74,73 @@ export function StaffPortfolioView({
   }, [staff]);
 
   return (
-    <main className="p-5 animate-fade-in space-y-4 pb-20">
-      <div className="pt-2 flex items-start justify-between">
+    <section className="px-4 md:px-0 py-4 md:py-6 space-y-4">
+      <div className="flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-extrabold text-white">Hoja de Cobro</h1>
-          <p className="text-xs text-slate-400">Creditos a cobrar y morosidad</p>
+          <h1 className="text-h1 text-ubii-ink">Hoja de cobro</h1>
+          <p className="text-meta text-ubii-muted mt-1">Créditos por cobrar y morosidad.</p>
         </div>
-        <button
-          onClick={handleRefresh}
-          className="p-2.5 rounded-xl bg-ubii-card border border-ubii-border text-slate-400 hover:text-white transition"
-          title="Actualizar"
-        >
-          <RefreshCw className={`w-4 h-4 ${staff.isLoading ? 'animate-spin' : ''}`} />
+        <button type="button" onClick={handleRefresh} className="ubii-icon-btn" aria-label="Actualizar hoja de cobro">
+          <RefreshCw className={`w-5 h-5 ${staff.isLoading ? 'animate-spin' : ''}`} strokeWidth={1.75} aria-hidden="true" />
         </button>
       </div>
 
       {/* Buscador */}
       <div className="relative">
-        <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-500">
-          <Search className="w-4 h-4" />
-        </div>
+        <label htmlFor="portfolio-search" className="sr-only">
+          Buscar por nombre, cédula o teléfono
+        </label>
+        <Search className="w-5 h-5 text-ubii-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" strokeWidth={1.75} aria-hidden="true" />
         <input
-          type="text"
+          id="portfolio-search"
+          type="search"
+          autoComplete="off"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Buscar por nombre, cedula o telefono"
-          className="w-full bg-ubii-card border border-ubii-border rounded-2xl pl-10 pr-4 py-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-ubii-cyan/50"
+          placeholder="Buscar por nombre, cédula o teléfono"
+          className="ubii-input pl-10"
         />
       </div>
 
       {/* Pestanas */}
-      <div className="flex gap-2 text-xs font-bold">
+      <div role="tablist" aria-label="Vista de la cartera" className="flex gap-2">
         <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'loans'}
           onClick={() => setTab('loans')}
-          className={`flex-1 py-2.5 rounded-2xl flex items-center justify-center gap-2 transition ${
+          className={`flex-1 min-h-[44px] px-3 rounded-md border flex items-center justify-center gap-2 text-body transition-colors duration-150 ease-ubii ${
             tab === 'loans'
-              ? 'bg-gradient-to-r from-ubii-purple to-ubii-cyan text-black shadow-md'
-              : 'bg-ubii-cardElevated text-slate-400'
+              ? 'bg-ubii-accent border-ubii-accent text-white font-semibold'
+              : 'bg-ubii-surface border-ubii-border text-ubii-ink hover:bg-ubii-inset/60'
           }`}
         >
-          <Banknote className="w-4 h-4" />
-          <span>Creditos</span>
+          <Banknote className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
+          <span>Créditos</span>
           <span
-            className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
-              tab === 'loans' ? 'bg-black text-white' : 'bg-slate-700 text-slate-300'
+            className={`ubii-num px-1.5 py-0.5 rounded-sm text-meta font-semibold ${
+              tab === 'loans' ? 'bg-white text-ubii-accent' : 'bg-ubii-inset text-ubii-ink'
             }`}
           >
             {filteredLoans.length}
           </span>
         </button>
         <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'delinquency'}
           onClick={() => setTab('delinquency')}
-          className={`flex-1 py-2.5 rounded-2xl flex items-center justify-center gap-2 transition ${
+          className={`flex-1 min-h-[44px] px-3 rounded-md border flex items-center justify-center gap-2 text-body transition-colors duration-150 ease-ubii ${
             tab === 'delinquency'
-              ? 'bg-gradient-to-r from-ubii-purple to-ubii-cyan text-black shadow-md'
-              : 'bg-ubii-cardElevated text-slate-400'
+              ? 'bg-ubii-accent border-ubii-accent text-white font-semibold'
+              : 'bg-ubii-surface border-ubii-border text-ubii-ink hover:bg-ubii-inset/60'
           }`}
         >
-          <CalendarClock className="w-4 h-4" />
+          <CalendarClock className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
           <span>Mora</span>
           <span
-            className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
-              tab === 'delinquency' ? 'bg-black text-white' : 'bg-slate-700 text-slate-300'
+            className={`ubii-num px-1.5 py-0.5 rounded-sm text-meta font-semibold ${
+              tab === 'delinquency' ? 'bg-white text-ubii-accent' : 'bg-ubii-inset text-ubii-ink'
             }`}
           >
             {filteredDelinquency.length}
@@ -146,79 +151,64 @@ export function StaffPortfolioView({
       {/* Filtro de estado (solo en la pestana de creditos) */}
       {tab === 'loans' && (
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-          <Filter className="w-3.5 h-3.5 text-slate-500 flex-shrink-0" />
-          {(['all', 'active', 'overdue', 'paid'] as const).map((s) => (
-            <button
-              key={s}
-              onClick={() => setStatusFilter(s)}
-              className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition flex-shrink-0 ${
-                statusFilter === s
-                  ? 'bg-ubii-cyan/15 border-ubii-cyan/40 text-ubii-cyan'
-                  : 'bg-ubii-card border-ubii-border text-slate-400'
-              }`}
-            >
-              {s === 'all'
-                ? 'Todos'
-                : s === 'active'
-                ? 'Activos'
-                : s === 'overdue'
-                ? 'En mora'
-                : 'Pagados'}
-            </button>
-          ))}
+          <Filter className="w-4 h-4 text-ubii-muted shrink-0" strokeWidth={1.75} aria-hidden="true" />
+          {(['all', 'active', 'overdue', 'paid'] as const).map((s) => {
+            const selected = statusFilter === s;
+            return (
+              <button
+                key={s}
+                type="button"
+                onClick={() => setStatusFilter(s)}
+                aria-pressed={selected}
+                className={`min-h-[36px] px-3 rounded-sm border text-meta font-semibold whitespace-nowrap shrink-0 transition-colors duration-150 ease-ubii ${
+                  selected
+                    ? 'bg-ubii-inset border-ubii-accent text-ubii-accent'
+                    : 'bg-ubii-surface border-ubii-border text-ubii-ink hover:bg-ubii-inset/60'
+                }`}
+              >
+                {s === 'all' ? 'Todos' : s === 'active' ? 'Activos' : s === 'overdue' ? 'En mora' : 'Pagados'}
+              </button>
+            );
+          })}
         </div>
       )}
 
       {/* Lista */}
       {tab === 'loans' ? (
-        <div className="space-y-2.5">
-          {filteredLoans.length === 0 ? (
-            <EmptyState
-              title="Sin creditos"
-              message={
-                search
-                  ? 'Ningun credito coincide con tu busqueda.'
-                  : 'No tienes creditos en cartera todavia.'
-              }
-            />
-          ) : (
-            filteredLoans.map((loan) => (
-              <LoanRow
-                key={loan.id}
-                loan={loan}
-                onOpenBorrower={onOpenBorrower}
-                onOpenCollection={onOpenCollection}
-              />
-            ))
-          )}
-        </div>
+        filteredLoans.length === 0 ? (
+          <EmptyState
+            title="Sin créditos"
+            message={search ? 'Ningún crédito coincide con tu búsqueda.' : 'No tienes créditos en cartera todavía.'}
+          />
+        ) : (
+          <ul className="grid gap-3 lg:grid-cols-2">
+            {filteredLoans.map((loan) => (
+              <li key={loan.id}>
+                <LoanRow loan={loan} onOpenBorrower={onOpenBorrower} onOpenCollection={onOpenCollection} />
+              </li>
+            ))}
+          </ul>
+        )
+      ) : filteredDelinquency.length === 0 ? (
+        <EmptyState title="Sin morosidad" message="No hay cuotas vencidas en tu cartera." />
       ) : (
-        <div className="space-y-2.5">
-          {filteredDelinquency.length === 0 ? (
-            <EmptyState
-              title="Sin morosidad"
-              message="No hay cuotas vencidas en tu cartera. Buen trabajo."
-            />
-          ) : (
-            filteredDelinquency.map((item) => (
-              <DelinquencyRow
-                key={item.installment_id}
-                item={item}
-                onOpenBorrower={onOpenBorrower}
-              />
-            ))
-          )}
-        </div>
+        <ul className="grid gap-3 lg:grid-cols-2">
+          {filteredDelinquency.map((item) => (
+            <li key={item.installment_id}>
+              <DelinquencyRow item={item} onOpenBorrower={onOpenBorrower} />
+            </li>
+          ))}
+        </ul>
       )}
-    </main>
+    </section>
   );
 }
 
 function EmptyState({ title, message }: { title: string; message: string }) {
   return (
-    <div className="p-8 rounded-3xl bg-ubii-card border border-ubii-border text-center space-y-2">
-      <p className="text-sm font-bold text-white">{title}</p>
-      <p className="text-xs text-slate-400">{message}</p>
+    <div className="ubii-card p-8 text-center">
+      <p className="text-h2 text-ubii-ink">{title}</p>
+      <p className="text-meta text-ubii-muted mt-1">{message}</p>
     </div>
   );
 }
@@ -236,63 +226,55 @@ function LoanRow({
   const canCollect = !!loan.next_installment_id && loan.next_status !== 'paid';
 
   return (
-    <div className="p-4 rounded-2xl bg-ubii-card border border-ubii-border hover:border-ubii-cyan/30 transition">
+    <div className="ubii-card h-full p-4 flex flex-col">
       <button
+        type="button"
         onClick={() => onOpenBorrower?.(loan.profile_id)}
-        className="w-full text-left flex items-start justify-between gap-3"
+        className="w-full text-left flex items-start justify-between gap-3 rounded-sm"
       >
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <UserRound className="w-3.5 h-3.5 text-slate-500 flex-shrink-0" />
-            <span className="font-bold text-white text-sm truncate">{loan.full_name}</span>
-          </div>
-          <span className="text-[11px] text-slate-400 block mt-0.5">
-            {loan.loan_number} · {loan.cedula_type}-{loan.cedula_number}
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2">
+            <UserRound className="w-4 h-4 text-ubii-muted shrink-0" strokeWidth={1.75} aria-hidden="true" />
+            <span className="text-body font-semibold text-ubii-ink truncate">{loan.full_name}</span>
           </span>
-        </div>
-        <ChevronRight className="w-4 h-4 text-slate-500 flex-shrink-0 mt-1" />
+          <span className="block text-meta text-ubii-muted mt-0.5">
+            <span className="ubii-code">{loan.loan_number}</span> · {loan.cedula_type}-{loan.cedula_number}
+          </span>
+        </span>
+        <ChevronRight className="w-5 h-5 text-ubii-muted shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden="true" />
       </button>
 
-      <div className="grid grid-cols-3 gap-2 mt-3 pt-3 border-t border-white/5 text-[11px]">
+      <dl className="grid grid-cols-3 gap-2 mt-3 pt-3 border-t border-ubii-border text-meta">
         <div>
-          <span className="text-slate-500 block text-[10px] uppercase">Colocado</span>
-          <span className="font-bold text-white">{fmt(loan.amount)}</span>
+          <dt className="text-ubii-muted">Colocado</dt>
+          <dd className="ubii-num font-semibold text-ubii-ink mt-0.5">{fmt(loan.amount)}</dd>
         </div>
         <div>
-          <span className="text-slate-500 block text-[10px] uppercase">Saldo</span>
-          <span className="font-bold text-white">{fmt(loan.remaining_amount)}</span>
+          <dt className="text-ubii-muted">Saldo</dt>
+          <dd className="ubii-num font-semibold text-ubii-ink mt-0.5">{fmt(loan.remaining_amount)}</dd>
         </div>
         <div>
-          <span className="text-slate-500 block text-[10px] uppercase">Cuota</span>
-          <span className="font-bold text-white">
-            {loan.next_installment_number ? `#${loan.next_installment_number}` : '-'}
-          </span>
+          <dt className="text-ubii-muted">Cuota</dt>
+          <dd className="ubii-num font-semibold text-ubii-ink mt-0.5">
+            {loan.next_installment_number ? `#${loan.next_installment_number}` : '—'}
+          </dd>
         </div>
-      </div>
+      </dl>
 
-      <div className="flex items-center justify-between gap-2 mt-3">
-        <div className="flex items-center gap-1.5 min-w-0">
+      <div className="flex items-center justify-between gap-2 mt-3 pt-3 border-t border-ubii-border">
+        <div className="min-w-0">
           {isOverdue ? (
-            <span className="px-2 py-1 rounded-lg bg-rose-500/15 text-rose-400 text-[10px] font-bold border border-rose-500/30">
-              {loan.overdue_count} en mora
-            </span>
+            <span className="ubii-badge-danger">{loan.overdue_count} en mora</span>
           ) : loan.status === 'paid' ? (
-            <span className="px-2 py-1 rounded-lg bg-ubii-emerald/15 text-ubii-emerald text-[10px] font-bold border border-ubii-emerald/30">
-              Pagado
-            </span>
+            <span className="ubii-badge-ok">Pagado</span>
           ) : loan.next_due_date ? (
-            <span className="text-[10px] text-slate-400 truncate">
-              Vence {new Date(loan.next_due_date).toLocaleDateString('es-VE')}
-            </span>
+            <span className="text-meta text-ubii-muted">Vence {formatDate(loan.next_due_date)}</span>
           ) : null}
         </div>
 
         {canCollect && onOpenCollection && (
-          <button
-            onClick={() => onOpenCollection(loan)}
-            className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-ubii-purple to-ubii-cyan text-black text-[11px] font-black hover:opacity-95 transition flex-shrink-0"
-          >
-            Cobrar {fmt(loan.next_amount)}
+          <button type="button" onClick={() => onOpenCollection(loan)} className="ubii-btn-primary shrink-0">
+            <span className="ubii-num">Cobrar {fmt(loan.next_amount)}</span>
           </button>
         )}
       </div>
@@ -311,35 +293,32 @@ function DelinquencyRow({
 
   return (
     <button
+      type="button"
       onClick={() => onOpenBorrower?.(item.profile_id)}
-      className={`w-full p-4 rounded-2xl border text-left transition ${
+      className={`w-full h-full p-4 rounded-md border text-left transition-colors duration-150 ease-ubii ${
         isCritical
-          ? 'bg-rose-500/10 border-rose-500/30 hover:bg-rose-500/15'
-          : 'bg-ubii-card border-ubii-border hover:border-ubii-cyan/30'
+          ? 'bg-ubii-danger-bg border-ubii-danger/30 hover:bg-ubii-danger-bg/70'
+          : 'bg-ubii-surface border-ubii-border hover:bg-ubii-inset/60'
       }`}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <span className="font-bold text-white text-sm block truncate">{item.full_name}</span>
-          <span className="text-[11px] text-slate-400 block mt-0.5">
-            {item.loan_number} · Cuota #{item.installment_number} de{' '}
+      <span className="flex items-start justify-between gap-3">
+        <span className="min-w-0 flex-1">
+          <span className="block text-body font-semibold text-ubii-ink truncate">{item.full_name}</span>
+          <span className="block text-meta text-ubii-muted mt-0.5">
+            <span className="ubii-code">{item.loan_number}</span> · Cuota {item.installment_number} de{' '}
             {item.total_installments}
           </span>
-          <span className="text-[11px] text-slate-400 block">
+          <span className="block text-meta text-ubii-muted">
             {item.cedula_type}-{item.cedula_number} · {item.phone}
           </span>
-        </div>
-        <div className="text-right flex-shrink-0">
-          <span className="font-black text-white text-base block">{fmt(item.amount)}</span>
-          <span
-            className={`text-[10px] font-bold uppercase ${
-              isCritical ? 'text-rose-400' : 'text-amber-400'
-            }`}
-          >
+        </span>
+        <span className="text-right shrink-0">
+          <span className="block text-h2 ubii-num text-ubii-ink">{fmt(item.amount)}</span>
+          <span className={`block text-meta font-semibold ${isCritical ? 'text-ubii-danger' : 'text-ubii-warn'}`}>
             {daysLabel(item.days_overdue)}
           </span>
-        </div>
-      </div>
+        </span>
+      </span>
     </button>
   );
 }

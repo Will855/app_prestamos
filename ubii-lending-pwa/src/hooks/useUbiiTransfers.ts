@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react';
 import { Transaction, UserCreditProfile } from '../types';
+import { formatUSD } from '../utils/format';
 
 interface UseUbiiTransfersProps {
   user: UserCreditProfile;
@@ -42,13 +43,13 @@ export function useUbiiTransfers({
     ]);
 
     setIsP2POpen(false);
-    onToast?.(`⚡ ¡Enviaste $${amount.toFixed(2)} USD a ${recipientName} con éxito!`);
+    onToast?.(`Enviaste ${formatUSD(amount)} USD a ${recipientName}.`);
     reloadUserData?.();
   }, [setUser, onToast, reloadUserData]);
 
   const handleBinancePaySuccess = useCallback((orderId: string, amount: number) => {
     setIsBinancePayOpen(false);
-    onToast?.(`✅ Pago Binance Pay conciliado en blockchain ($${amount.toFixed(2)} USDT)`);
+    onToast?.(`Pago de Binance Pay conciliado (${formatUSD(amount)} USDT).`);
     reloadUserData?.();
   }, [onToast, reloadUserData]);
 

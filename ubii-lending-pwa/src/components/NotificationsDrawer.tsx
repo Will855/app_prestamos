@@ -1,5 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { X, Bell, CheckCheck, RefreshCw, CreditCard, ShieldCheck, Zap, ArrowDownLeft, Clock } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { X, Bell, CheckCheck, RefreshCw, Receipt, ShieldCheck, BellRing, ArrowDownLeft, Clock } from 'lucide-react';
+import { useDialog } from '../hooks/useDialog';
+import { formatDate } from '../utils/format';
 import { apiService, InAppNotification } from '../services/apiService';
 
 interface NotificationsDrawerProps {
@@ -39,9 +42,11 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
   }, [profileId, activeFilter]);
 
   useEffect(() => {
-    if (!isOpen) return;    
+    if (!isOpen) return;
     loadNotifications();
-  }, [loadNotifications]);
+    // `isOpen` es dependencia: sin el, el efecto solo corre al montar (con el
+    // drawer cerrado) y la bandeja se quedaba cargando hasta cambiar de filtro.
+  }, [isOpen, loadNotifications]);
 
   const handleMarkAsRead = async (id: string) => {
     await apiService.markNotificationRead(id, profileId);
@@ -61,145 +66,154 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
   };
 
   const getCategoryIcon = (category: string) => {
+    const className = 'w-4 h-4';
     switch (category) {
       case 'payments':
-        return <CreditCard className="w-4 h-4 text-ubii-emerald" />;
+        return <Receipt className={`${className} text-ubii-ok`} strokeWidth={1.75} aria-hidden="true" />;
       case 'loans':
-        return <ArrowDownLeft className="w-4 h-4 text-ubii-cyan" />;
+        return <ArrowDownLeft className={`${className} text-ubii-accent`} strokeWidth={1.75} aria-hidden="true" />;
       case 'security':
-        return <ShieldCheck className="w-4 h-4 text-ubii-purpleLight" />;
+        return <ShieldCheck className={`${className} text-ubii-brass`} strokeWidth={1.75} aria-hidden="true" />;
       default:
-        return <Zap className="w-4 h-4 text-amber-400" />;
+        return <BellRing className={`${className} text-ubii-muted`} strokeWidth={1.75} aria-hidden="true" />;
     }
   };
 
+  useDialog(isOpen, onClose);
+
   if (!isOpen) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-start justify-end bg-black/70 backdrop-blur-sm animate-fade-in">
-      <div className="w-full sm:max-w-md h-full bg-ubii-card border-l border-ubii-border p-5 text-white flex flex-col shadow-2xl animate-slide-left">
-        {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-white/5">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-ubii-purple/20 border border-ubii-purple/40 flex items-center justify-center relative">
-              <Bell className="w-4 h-4 text-ubii-purpleLight" />
-              {unreadCount > 0 && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 bg-ubii-cyan text-black font-extrabold text-[9px] rounded-full flex items-center justify-center">
-                  {unreadCount}
-                </span>
-              )}
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-white">Centro de Notificaciones</h2>
-              <span className="text-[11px] text-slate-400">
-                {unreadCount > 0 ? `${unreadCount} no leída(s)` : 'Al día'}
-              </span>
-            </div>
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex justify-end bg-[rgba(18,24,27,0.45)]">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="notifications-title"
+        className="w-full sm:max-w-md h-full bg-ubii-surface text-ubii-ink border-l border-ubii-border shadow-overlay flex flex-col"
+      >
+        {/* Cabecera */}
+        <div className="px-5 pt-4 pb-3 border-b border-ubii-border flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h2 id="notifications-title" className="text-h2 text-ubii-ink">
+              Notificaciones
+            </h2>
+            <p className="text-meta text-ubii-muted">
+              {unreadCount > 0 ? `${unreadCount} sin leer` : 'Al día'}
+            </p>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1 shrink-0">
             <button
+              type="button"
               onClick={loadNotifications}
               disabled={isLoading}
-              className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-white hover:bg-slate-700 transition"
-              title="Refrescar"
+              className="ubii-icon-btn"
+              aria-label="Actualizar notificaciones"
             >
-              <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin text-ubii-cyan' : ''}`} />
+              <RefreshCw className={`w-5 h-5 ${isLoading ? 'animate-spin' : ''}`} strokeWidth={1.75} aria-hidden="true" />
             </button>
-            <button
-              onClick={onClose}
-              className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-white hover:bg-slate-700 transition"
-            >
-              <X className="w-4 h-4" />
+            <button type="button" onClick={onClose} className="ubii-icon-btn" aria-label="Cerrar notificaciones">
+              <X className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
             </button>
           </div>
         </div>
 
-        {/* Filter Pills */}
-        <div className="flex gap-1.5 py-3 border-b border-white/5 overflow-x-auto no-scrollbar text-xs font-semibold">
+        {/* Filtros */}
+        <div className="px-5 py-3 border-b border-ubii-border flex flex-wrap items-center gap-2">
           {[
             { id: 'all', label: 'Todos' },
             { id: 'payments', label: 'Pagos' },
             { id: 'loans', label: 'Préstamos' },
             { id: 'security', label: 'Seguridad' },
-          ].map((f) => (
-            <button
-              key={f.id}
-              onClick={() => setActiveFilter(f.id as any)}
-              className={`px-3 py-1.5 rounded-xl transition whitespace-nowrap ${
-                activeFilter === f.id
-                  ? 'bg-gradient-to-r from-ubii-purple to-ubii-cyan text-black font-extrabold'
-                  : 'bg-ubii-cardElevated text-slate-400 hover:text-white'
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
+          ].map((f) => {
+            const selected = activeFilter === f.id;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setActiveFilter(f.id as any)}
+                aria-pressed={selected}
+                className={`min-h-[36px] px-3 rounded-sm border text-meta font-semibold whitespace-nowrap transition-colors duration-150 ease-ubii ${
+                  selected
+                    ? 'bg-ubii-inset border-ubii-accent text-ubii-accent'
+                    : 'bg-ubii-surface border-ubii-border text-ubii-ink hover:bg-ubii-inset/60'
+                }`}
+              >
+                {f.label}
+              </button>
+            );
+          })}
 
           {unreadCount > 0 && (
             <button
+              type="button"
               onClick={handleMarkAllRead}
-              className="ml-auto px-2.5 py-1 text-[11px] text-ubii-cyan hover:underline flex items-center gap-1 whitespace-nowrap"
+              className="ml-auto min-h-[36px] px-2 text-meta font-semibold text-ubii-accent hover:underline inline-flex items-center gap-1 whitespace-nowrap"
             >
-              <CheckCheck className="w-3.5 h-3.5" />
+              <CheckCheck className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
               <span>Marcar todas</span>
             </button>
           )}
         </div>
 
-        {/* Notifications List */}
-        <div className="flex-1 overflow-y-auto py-3 space-y-2.5 no-scrollbar">
+        {/* Lista */}
+        <div className="flex-1 overflow-y-auto overscroll-contain">
           {isLoading ? (
-            <div className="p-8 text-center text-xs text-slate-400 space-y-2">
-              <RefreshCw className="w-6 h-6 animate-spin mx-auto text-ubii-cyan" />
-              <p>Cargando notificaciones...</p>
+            <div className="p-5 space-y-2" aria-live="polite">
+              <span className="sr-only">Cargando notificaciones…</span>
+              <div className="ubii-skeleton h-20" />
+              <div className="ubii-skeleton h-20" />
+              <div className="ubii-skeleton h-20" />
             </div>
           ) : notifications.length === 0 ? (
-            <div className="p-8 text-center text-xs text-slate-400 space-y-2">
-              <div className="w-12 h-12 rounded-2xl bg-slate-800/80 mx-auto flex items-center justify-center">
-                <Bell className="w-6 h-6 text-slate-500" />
-              </div>
-              <p className="font-semibold text-slate-300">Bandeja al día</p>
-              <p className="text-[11px] text-slate-500">No tienes notificaciones pendientes en esta categoría.</p>
+            <div className="p-8 text-center">
+              <span className="w-12 h-12 rounded-sm bg-ubii-inset text-ubii-muted flex items-center justify-center mx-auto">
+                <Bell className="w-6 h-6" strokeWidth={1.75} aria-hidden="true" />
+              </span>
+              <p className="text-body font-semibold text-ubii-ink mt-3">Bandeja al día</p>
+              <p className="text-meta text-ubii-muted mt-0.5">No tienes notificaciones pendientes en esta categoría.</p>
             </div>
           ) : (
-            notifications.map((notif) => (
-              <div
-                key={notif.id}
-                onClick={() => !notif.read && handleMarkAsRead(notif.id)}
-                className={`p-3.5 rounded-2xl border transition cursor-pointer ${
-                  notif.read
-                    ? 'bg-ubii-cardElevated/50 border-white/5 opacity-80'
-                    : 'bg-ubii-cardElevated border-ubii-cyan/30 shadow-md'
-                }`}
-              >
-                <div className="flex items-start gap-3">
-                  <div className="w-8 h-8 rounded-xl bg-slate-800 border border-white/5 flex items-center justify-center shrink-0 mt-0.5">
-                    {getCategoryIcon(notif.category || notif.type)}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-1">
-                      <h4 className={`text-xs font-bold truncate ${notif.read ? 'text-slate-200' : 'text-white'}`}>
-                        {notif.title}
-                      </h4>
-                      {!notif.read && (
-                        <span className="w-2 h-2 rounded-full bg-ubii-cyan shrink-0" />
-                      )}
-                    </div>
-                    <p className="text-[11px] text-slate-400 mt-1 leading-snug">
-                      {notif.message}
-                    </p>
-                    <span className="text-[10px] text-slate-500 block mt-1.5 flex items-center gap-1">
-                      <Clock className="w-3 h-3" />
-                      {new Date(notif.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • {new Date(notif.created_at).toLocaleDateString()}
+            <ul className="divide-y divide-ubii-border">
+              {notifications.map((notif) => (
+                <li key={notif.id}>
+                  <button
+                    type="button"
+                    onClick={() => !notif.read && handleMarkAsRead(notif.id)}
+                    className="w-full text-left px-5 py-3.5 flex items-start gap-3 transition-colors duration-150 ease-ubii hover:bg-ubii-inset/60"
+                  >
+                    <span className="w-8 h-8 rounded-sm bg-ubii-inset flex items-center justify-center shrink-0 mt-0.5">
+                      {getCategoryIcon(notif.category || notif.type)}
                     </span>
-                  </div>
-                </div>
-              </div>
-            ))
+                    <span className="flex-1 min-w-0 block">
+                      <span className="flex items-center justify-between gap-2">
+                        <span
+                          className={`text-body truncate ${
+                            notif.read ? 'font-medium text-ubii-muted' : 'font-semibold text-ubii-ink'
+                          }`}
+                        >
+                          {notif.title}
+                        </span>
+                        {!notif.read && <span className="w-2 h-2 rounded-full bg-ubii-accent shrink-0" aria-hidden="true" />}
+                        <span className="sr-only">
+                          {notif.read ? 'Leída.' : 'Sin leer. Actívala para marcarla como leída.'}
+                        </span>
+                      </span>
+                      <span className="block text-meta text-ubii-muted mt-1">{notif.message}</span>
+                      <span className="mt-1.5 flex items-center gap-1 text-meta text-ubii-muted">
+                        <Clock className="w-3.5 h-3.5" strokeWidth={1.75} aria-hidden="true" />
+                        {new Date(notif.created_at).toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit' })} ·{' '}
+                        {formatDate(notif.created_at)}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

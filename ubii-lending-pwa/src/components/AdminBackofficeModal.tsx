@@ -1,25 +1,26 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { 
-  X, 
-  ShieldCheck, 
-  UserCheck, 
-  CheckCircle2, 
-  XCircle, 
-  RefreshCw, 
-  Eye, 
-  CreditCard, 
+import {
+  ShieldCheck,
+  UserCheck,
+  CheckCircle2,
+  XCircle,
+  RefreshCw,
+  CreditCard,
   AlertTriangle,
   ZoomIn,
   Building2,
-  DollarSign,
-  FileText,
   Trophy,
   Save,
   TrendingUp,
   Award,
   Minus,
-  Plus
+  Plus,
+  X,
+  Loader2,
 } from 'lucide-react';
+import { ModalShell } from './ui/ModalShell';
+import { useDialog } from '../hooks/useDialog';
+import { formatDate, formatUSD } from '../utils/format';
 import {
   apiService,
   PendingKycItem,
@@ -44,6 +45,14 @@ interface AdminBackofficeModalProps {
   permissions?: string[];
 }
 
+const DEFAULT_REJECT_REASONS = {
+  kyc: 'Documento de identidad no coincide o foto borrosa',
+  payment: 'Referencia no acreditada en cuenta bancaria',
+};
+
+const formatRate = (rate: number): string =>
+  `${(rate * 100).toLocaleString('es-VE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+
 const NumberStepper: React.FC<{
   value: number;
   min?: number;
@@ -51,40 +60,42 @@ const NumberStepper: React.FC<{
   step?: number;
   prefix?: string;
   onChange: (val: number) => void;
-}> = ({ value, min = 0, max, step = 1, prefix, onChange }) => {
+  label?: string;
+}> = ({ value, min = 0, max, step = 1, prefix, onChange, label }) => {
   const clamp = (n: number) => {
     const low = Math.max(min, n);
     return max !== undefined ? Math.min(max, low) : low;
   };
   return (
-    <div className="flex items-center rounded-xl bg-slate-950/85 border border-white/10 focus-within:border-ubii-cyan transition overflow-hidden">
+    <div className="flex items-center rounded-sm bg-ubii-surface border border-ubii-border focus-within:border-ubii-accent overflow-hidden">
       <button
         type="button"
         onClick={() => onChange(clamp(value - step))}
-        className="px-2 py-2 text-slate-400 hover:text-white hover:bg-white/5 active:bg-white/10 transition shrink-0"
-        aria-label="Disminuir"
+        className="w-10 h-10 inline-flex items-center justify-center text-ubii-muted hover:text-ubii-ink hover:bg-ubii-inset transition-colors duration-150 ease-ubii shrink-0"
+        aria-label={label ? `Disminuir ${label}` : 'Disminuir'}
       >
-        <Minus className="w-3.5 h-3.5" />
+        <Minus className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
       </button>
       <div className="flex-1 flex items-center justify-center min-w-0">
-        {prefix && <span className="text-[11px] font-bold text-slate-400 mr-0.5">{prefix}</span>}
+        {prefix && <span className="text-meta font-semibold text-ubii-muted mr-0.5">{prefix}</span>}
         <input
           type="number"
           min={min}
           max={max}
           step={step}
           value={value}
+          aria-label={label}
           onChange={(e) => onChange(clamp(Number(e.target.value || 0)))}
-          className="w-full py-1.5 bg-transparent text-center text-xs font-bold text-white outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+          className="w-full py-1.5 bg-transparent text-center text-body font-semibold ubii-num text-ubii-ink [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
         />
       </div>
       <button
         type="button"
         onClick={() => onChange(clamp(value + step))}
-        className="px-2 py-2 text-slate-400 hover:text-ubii-cyan hover:bg-white/5 active:bg-white/10 transition shrink-0"
-        aria-label="Aumentar"
+        className="w-10 h-10 inline-flex items-center justify-center text-ubii-muted hover:text-ubii-ink hover:bg-ubii-inset transition-colors duration-150 ease-ubii shrink-0"
+        aria-label={label ? `Aumentar ${label}` : 'Aumentar'}
       >
-        <Plus className="w-3.5 h-3.5" />
+        <Plus className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
       </button>
     </div>
   );
@@ -98,7 +109,6 @@ export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
   reviewerName,
   permissions,
 }) => {
-
   const [activeTab, setActiveTab] = useState<'kyc' | 'payments' | 'gamification' | 'team'>('kyc');
 
   // Gamification state
@@ -115,6 +125,18 @@ export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
   // Payments state
   const [paymentList, setPaymentList] = useState<PendingPaymentItem[]>([]);
   const [isPaymentsLoading, setIsPaymentsLoading] = useState<boolean>(true);
+
+  // Rechazo con motivo inline (en vez de prompt()): una fila a la vez.
+  const [rejecting, setRejecting] = useState<{
+    kind: 'kyc' | 'payment';
+    id: string;
+    label: string;
+    reason: string;
+  } | null>(null);
+
+  // Otorgar permiso con selector inline (en vez de prompt()).
+  const [grantingStaffId, setGrantingStaffId] = useState<string | null>(null);
+  const [grantPermission, setGrantPermission] = useState<string>('');
 
   // Notification / Feedback banner
   const [feedback, setFeedback] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
@@ -270,7 +292,7 @@ export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
         'Aprobado y verificado por la mesa de control Ubii conforme a Ley',
         reviewerId
       );
-      showFeedback(`✅ Identidad de ${item.full_name} aprobada y línea de $${item.total_limit} activada.`);
+      showFeedback(`Identidad de ${item.full_name} aprobada y línea de ${formatUSD(item.total_limit)} activada.`);
       await loadKyc();
       if (onActionComplete) onActionComplete();
     } catch (err: any) {
@@ -280,18 +302,15 @@ export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
     }
   };
 
-  // Handle KYC Rejection
-  const handleRejectKyc = async (item: PendingKycItem) => {
-    const reason = prompt(
-      `Motivo de rechazo para ${item.full_name}:`,
-      'Documento de identidad no coincide o foto borrosa'
-    );
-    if (!reason || !reason.trim()) return;
+  // Handle KYC Rejection (motivo capturado en el formulario inline)
+  const handleRejectKyc = async (item: PendingKycItem, reason: string) => {
+    if (!reason.trim()) return;
 
     setProcessingId(item.profile_id);
     try {
       await apiService.rejectKyc(item.profile_id, reason.trim(), reviewerId);
-      showFeedback(`⚠️ KYC de ${item.full_name} rechazado.`);
+      showFeedback(`KYC de ${item.full_name} rechazado.`);
+      setRejecting(null);
       await loadKyc();
       if (onActionComplete) onActionComplete();
     } catch (err: any) {
@@ -306,7 +325,7 @@ export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
     setProcessingId(item.payment_id);
     try {
       await apiService.approvePayment(item.payment_id, reviewerId);
-      showFeedback(`✅ Pago de $${item.amount} USD (Ref: ${item.reference_number}) conciliado y aprobado.`);
+      showFeedback(`Pago de ${formatUSD(item.amount)} USD (Ref: ${item.reference_number}) conciliado y aprobado.`);
       await loadPayments();
       if (onActionComplete) onActionComplete();
     } catch (err: any) {
@@ -316,18 +335,15 @@ export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
     }
   };
 
-  // Handle Payment Rejection
-  const handleRejectPayment = async (item: PendingPaymentItem) => {
-    const reason = prompt(
-      `Motivo de rechazo para la referencia ${item.reference_number}:`,
-      'Referencia no acreditada en cuenta bancaria'
-    );
-    if (!reason || !reason.trim()) return;
+  // Handle Payment Rejection (motivo capturado en el formulario inline)
+  const handleRejectPayment = async (item: PendingPaymentItem, reason: string) => {
+    if (!reason.trim()) return;
 
     setProcessingId(item.payment_id);
     try {
       await apiService.rejectPayment(item.payment_id, reason.trim(), reviewerId);
-      showFeedback(`⚠️ Pago rechazado y notificado.`);
+      showFeedback('Pago rechazado y notificado.');
+      setRejecting(null);
       await loadPayments();
       if (onActionComplete) onActionComplete();
     } catch (err: any) {
@@ -353,33 +369,12 @@ export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
           ? `Permiso "${STAFF_PERMISSION_LABELS[permission] || permission}" otorgado a ${row.full_name}.`
           : `Permiso "${STAFF_PERMISSION_LABELS[permission] || permission}" retirado a ${row.full_name}.`
       );
+      setGrantingStaffId(null);
+      setGrantPermission('');
       await loadStaff();
     } catch (err: any) {
       showFeedback(err.message || 'Error al modificar el permiso', 'error');
     }
-  };
-
-  const handleGrantPermission = async (row: StaffPermissionRow) => {
-    const options = Object.keys(catalog.catalog)
-      .map((key) => `${key} - ${catalog.catalog[key]}`)
-      .join('\n');
-    if (!options) {
-      showFeedback('No hay catalogo de permisos disponible.', 'error');
-      return;
-    }
-    const answer = prompt(
-      `Permiso a otorgar a ${row.full_name}:\n\n${options}\n\nEscribe el codigo del permiso:`,
-      ''
-    );
-    if (!answer || !answer.trim()) return;
-
-    const raw = answer.trim().split(/\s+/)[0];
-    const permission = Object.keys(catalog.catalog).find((key) => key === raw);
-    if (!permission) {
-      showFeedback(`Permiso desconocido: ${raw}`, 'error');
-      return;
-    }
-    await handleTogglePermission(row, permission, 'grant');
   };
 
   const handleChangeRole = async (row: StaffPermissionRow, role: string) => {
@@ -423,867 +418,991 @@ export const AdminBackofficeModal: React.FC<AdminBackofficeModalProps> = ({
     }
   };
 
+  // La foto ampliada es un overlay anidado: Escape cierra solo este.
+  useDialog(!!selectedPhoto, () => setSelectedPhoto(null));
+
   if (!isOpen) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md animate-fade-in">
-      <div className="w-full max-w-2xl bg-ubii-card border border-ubii-border rounded-3xl p-5 sm:p-6 text-white shadow-2xl relative max-h-[92vh] flex flex-col animate-slide-up">
-        {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-white/5 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-ubii-purple to-ubii-cyan p-0.5">
-              <div className="w-full h-full bg-ubii-card rounded-2xl flex items-center justify-center">
-                <ShieldCheck className="w-5 h-5 text-ubii-cyan" />
-              </div>
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold text-white">Mesa de Control y Back-Office</h2>
-                <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-400 font-extrabold text-[9px] uppercase border border-amber-500/30">
-                  Operador: {reviewerName || 'Oficial de Cumplimiento'}
-                </span>
-              </div>
-              <span className="text-xs text-slate-400">Auditoría, Verificación KYC y Conciliación Bancaria</span>
-            </div>
-          </div>
+  const refreshActive = () => {
+    if (canReadKyc) loadKyc();
+    if (canReadPayments) loadPayments();
+    if (canManageStaff) loadStaff();
+  };
 
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => {
-                if (canReadKyc) loadKyc();
-                if (canReadPayments) loadPayments();
-                if (canManageStaff) loadStaff();
-              }}
-              className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-white transition"
-              title="Actualizar datos"
-            >
-              <RefreshCw className="w-4 h-4" />
-            </button>
-            <button
-              onClick={onClose}
-              className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-white transition"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+  const tabClass = (active: boolean) =>
+    `flex-1 min-h-[44px] px-3 rounded-md border flex items-center justify-center gap-2 text-body whitespace-nowrap transition-colors duration-150 ease-ubii ${
+      active
+        ? 'bg-ubii-accent border-ubii-accent text-white font-semibold'
+        : 'bg-ubii-surface border-ubii-border text-ubii-ink hover:bg-ubii-inset/60'
+    }`;
+
+  const countClass = (active: boolean) =>
+    `ubii-num px-1.5 py-0.5 rounded-sm text-meta font-semibold ${
+      active ? 'bg-white text-ubii-accent' : 'bg-ubii-inset text-ubii-ink'
+    }`;
+
+  const photoButton = (url: string, title: string, alt: string) => (
+    <button
+      type="button"
+      onClick={() => setSelectedPhoto({ url, title })}
+      aria-label={`Ampliar ${title.toLowerCase()}`}
+      className="relative w-full rounded-md overflow-hidden aspect-[4/3] bg-ubii-inset border border-ubii-border group"
+    >
+      <img src={url} alt={alt} width={320} height={240} className="w-full h-full object-cover" />
+      <span className="absolute bottom-2 right-2 w-9 h-9 rounded-sm bg-ubii-surface border border-ubii-border flex items-center justify-center text-ubii-ink">
+        <ZoomIn className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+      </span>
+    </button>
+  );
+
+  return (
+    <ModalShell
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Mesa de control"
+      subtitle="Verificación KYC, conciliación bancaria y equipo"
+      icon={<ShieldCheck className="w-5 h-5" strokeWidth={1.75} />}
+      size="lg"
+    >
+      <div className="space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <span className="ubii-badge-neutral">Operador: {reviewerName || 'Oficial de cumplimiento'}</span>
+          <button type="button" onClick={refreshActive} className="ubii-icon-btn" aria-label="Actualizar datos">
+            <RefreshCw className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
+          </button>
         </div>
 
-        {/* Feedback message */}
+        {/* Resultado de la ultima accion */}
         {feedback && (
-          <div
-            className={`my-3 p-3 rounded-2xl text-xs font-bold shadow-lg animate-fade-in ${
-              feedback.type === 'success'
-                ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300'
-                : 'bg-rose-500/20 border border-rose-500/40 text-rose-300'
-            }`}
-          >
+          <p role={feedback.type === 'error' ? 'alert' : 'status'} className={feedback.type === 'error' ? 'ubii-notice-danger' : 'ubii-notice-ok'}>
             {feedback.message}
-          </div>
+          </p>
         )}
 
-        {/* Tab switchers with badges */}
-        <div className="flex gap-2 py-3 shrink-0 text-xs font-bold">
+        {/* Pestanas con contadores */}
+        <div role="tablist" aria-label="Bandejas de la mesa de control" className="flex flex-wrap gap-2">
           {canReadKyc && (
-          <button
-            type="button"
-            onClick={() => setActiveTab('kyc')}
-            className={`flex-1 py-2.5 rounded-2xl flex items-center justify-center gap-2 transition ${
-              activeTab === 'kyc'
-                ? 'bg-gradient-to-r from-ubii-purple to-ubii-cyan text-black shadow-md'
-                : 'bg-ubii-cardElevated text-slate-400 hover:text-white'
-            }`}
-          >
-            <UserCheck className="w-4 h-4" />
-            <span>Verificación KYC</span>
-            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-              activeTab === 'kyc' ? 'bg-black text-white' : 'bg-slate-700 text-slate-300'
-            }`}>
-              {kycList.length}
-            </span>
-          </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'kyc'}
+              onClick={() => setActiveTab('kyc')}
+              className={tabClass(activeTab === 'kyc')}
+            >
+              <UserCheck className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
+              <span>Verificación KYC</span>
+              <span className={countClass(activeTab === 'kyc')}>{kycList.length}</span>
+            </button>
           )}
 
           {canReadPayments && (
-          <button
-            type="button"
-            onClick={() => setActiveTab('payments')}
-            className={`flex-1 py-2.5 rounded-2xl flex items-center justify-center gap-2 transition ${
-              activeTab === 'payments'
-                ? 'bg-gradient-to-r from-ubii-purple to-ubii-cyan text-black shadow-md'
-                : 'bg-ubii-cardElevated text-slate-400 hover:text-white'
-            }`}
-          >
-            <CreditCard className="w-4 h-4" />
-            <span>Conciliar Pagos</span>
-            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-              activeTab === 'payments' ? 'bg-black text-white' : 'bg-slate-700 text-slate-300'
-            }`}>
-              {paymentList.length}
-            </span>
-          </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'payments'}
+              onClick={() => setActiveTab('payments')}
+              className={tabClass(activeTab === 'payments')}
+            >
+              <CreditCard className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
+              <span>Conciliar pagos</span>
+              <span className={countClass(activeTab === 'payments')}>{paymentList.length}</span>
+            </button>
           )}
 
           {canManageGamification && (
-          <button
-            type="button"
-            onClick={() => setActiveTab('gamification')}
-            className={`flex-1 py-2.5 rounded-2xl flex items-center justify-center gap-2 transition ${
-              activeTab === 'gamification'
-                ? 'bg-gradient-to-r from-ubii-purple to-ubii-cyan text-black shadow-md'
-                : 'bg-ubii-cardElevated text-slate-400 hover:text-white'
-            }`}
-          >
-            <Trophy className="w-4 h-4" />
-            <span>Reglas</span>
-          </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'gamification'}
+              onClick={() => setActiveTab('gamification')}
+              className={tabClass(activeTab === 'gamification')}
+            >
+              <Trophy className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
+              <span>Reglas</span>
+            </button>
           )}
 
           {canManageStaff && (
-          <button
-            type="button"
-            onClick={() => setActiveTab('team')}
-            className={`flex-1 py-2.5 rounded-2xl flex items-center justify-center gap-2 transition ${
-              activeTab === 'team'
-                ? 'bg-gradient-to-r from-ubii-purple to-ubii-cyan text-black shadow-md'
-                : 'bg-ubii-cardElevated text-slate-400 hover:text-white'
-            }`}
-          >
-            <Building2 className="w-4 h-4" />
-            <span>Equipo</span>
-            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-              activeTab === 'team' ? 'bg-black text-white' : 'bg-slate-700 text-slate-300'
-            }`}>
-              {staffList.length}
-            </span>
-          </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'team'}
+              onClick={() => setActiveTab('team')}
+              className={tabClass(activeTab === 'team')}
+            >
+              <Building2 className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
+              <span>Equipo</span>
+              <span className={countClass(activeTab === 'team')}>{staffList.length}</span>
+            </button>
           )}
         </div>
 
-        {/* TAB 1: KYC VERIFICATION DESK */}
+        {/* TAB 1: KYC */}
         {activeTab === 'kyc' && (
-          <div className="flex-1 overflow-y-auto space-y-4 pr-1 no-scrollbar py-2">
+          <div className="space-y-3">
             {isKycLoading ? (
-              <div className="py-12 text-center text-xs text-slate-400 space-y-2">
-                <RefreshCw className="w-6 h-6 animate-spin mx-auto text-ubii-cyan" />
-                <p>Cargando solicitudes de verificación...</p>
-              </div>
+              <LoadingBlock label="Cargando solicitudes de verificación…" />
             ) : kycList.length === 0 ? (
-              <div className="py-12 text-center text-xs text-slate-400 space-y-2">
-                <CheckCircle2 className="w-10 h-10 text-emerald-400 mx-auto" />
-                <p className="font-bold text-white text-sm">Bandeja KYC Limpia</p>
-                <p className="text-slate-500">No hay verificaciones de identidad pendientes de revisión.</p>
-              </div>
+              <EmptyBlock
+                title="Bandeja KYC al día"
+                message="No hay verificaciones de identidad pendientes de revisión."
+              />
             ) : (
-              kycList.map((item) => (
-                <div
-                  key={item.profile_id}
-                  className="p-4 rounded-3xl bg-ubii-cardElevated border border-white/5 hover:border-ubii-cyan/30 transition space-y-4"
-                >
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h3 className="font-bold text-white text-sm">{item.full_name}</h3>
-                        <span className="px-2 py-0.5 rounded-full bg-ubii-purple/20 text-ubii-purpleLight text-[10px] font-bold border border-ubii-purple/30">
-                          {item.tier ? item.tier.toUpperCase() : 'SEMILLA'}
+              kycList.map((item) => {
+                const isProcessing = processingId === item.profile_id;
+                const isRejecting = rejecting?.kind === 'kyc' && rejecting.id === item.profile_id;
+                return (
+                  <article key={item.profile_id} className="ubii-card p-4 space-y-4">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="text-h2 text-ubii-ink">{item.full_name}</h3>
+                          <span className="ubii-badge-neutral">{item.tier ? item.tier : 'Semilla'}</span>
+                        </div>
+                        <p className="text-meta text-ubii-muted mt-0.5">
+                          <span className="ubii-code">
+                            {item.cedula_type}-{item.cedula_number}
+                          </span>{' '}
+                          · {item.phone}
+                        </p>
+                        {item.email && <p className="text-meta text-ubii-muted break-all">{item.email}</p>}
+                      </div>
+
+                      <div className="text-right shrink-0">
+                        <span className="block text-meta text-ubii-muted">Ingreso declarado</span>
+                        <span className="ubii-num text-body font-semibold text-ubii-ink">
+                          {formatUSD(item.monthly_income)} USD
                         </span>
                       </div>
-                      <span className="text-xs text-slate-400 block mt-0.5">
-                        {item.cedula_type}-{item.cedula_number} • {item.phone}
-                      </span>
-                      {item.email && (
-                        <span className="text-[11px] text-slate-500 block">{item.email}</span>
-                      )}
                     </div>
 
-                    <div className="text-right">
-                      <span className="text-xs text-slate-400 block">Ingreso Declarado:</span>
-                      <span className="font-extrabold text-emerald-400 text-sm">
-                        ${Number(item.monthly_income).toFixed(2)} USD
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Photo comparison: Document vs Selfie */}
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <span className="text-[10px] uppercase font-bold text-slate-400 block">
-                        Cédula de Identidad
-                      </span>
-                      {item.document_photo_url ? (
-                        <div
-                          onClick={() => setSelectedPhoto({ url: item.document_photo_url!, title: `Cédula: ${item.full_name}` })}
-                          className="relative rounded-2xl overflow-hidden aspect-[4/3] bg-black/60 border border-white/10 group cursor-pointer"
-                        >
-                          <img
-                            src={item.document_photo_url}
-                            alt="Cédula"
-                            className="w-full h-full object-cover group-hover:scale-105 transition"
-                          />
-                          <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
-                            <ZoomIn className="w-6 h-6 text-white" />
+                    {/* Comparacion de fotos: documento vs selfie */}
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <span className="block text-meta font-semibold text-ubii-ink">Cédula de identidad</span>
+                        {item.document_photo_url ? (
+                          photoButton(item.document_photo_url, `Cédula: ${item.full_name}`, 'Foto de la cédula')
+                        ) : (
+                          <div className="rounded-md aspect-[4/3] bg-ubii-warn-bg border border-ubii-warn/30 flex flex-col items-center justify-center text-center p-2">
+                            <AlertTriangle className="w-5 h-5 text-ubii-warn mb-1" strokeWidth={1.75} aria-hidden="true" />
+                            <span className="text-meta font-semibold text-ubii-warn">Sin foto de cédula</span>
                           </div>
-                        </div>
-                      ) : (
-                        <div className="rounded-2xl aspect-[4/3] bg-amber-500/5 border border-amber-500/20 flex flex-col items-center justify-center text-center p-2">
-                          <AlertTriangle className="w-5 h-5 text-amber-400 mb-1" />
-                          <span className="text-[10px] font-semibold text-amber-300">Sin foto de cédula</span>
-                        </div>
-                      )}
-                    </div>
+                        )}
+                      </div>
 
-                    <div className="space-y-1">
-                      <span className="text-[10px] uppercase font-bold text-slate-400 block">
-                        Selfie Biométrico
-                      </span>
-                      {item.selfie_photo_url ? (
-                        <div
-                          onClick={() => setSelectedPhoto({ url: item.selfie_photo_url!, title: `Selfie: ${item.full_name}` })}
-                          className="relative rounded-2xl overflow-hidden aspect-[4/3] bg-black/60 border border-white/10 group cursor-pointer"
-                        >
-                          <img
-                            src={item.selfie_photo_url}
-                            alt="Selfie"
-                            className="w-full h-full object-cover group-hover:scale-105 transition"
-                          />
-                          <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
-                            <ZoomIn className="w-6 h-6 text-white" />
+                      <div className="space-y-1">
+                        <span className="block text-meta font-semibold text-ubii-ink">Selfie en vivo</span>
+                        {item.selfie_photo_url ? (
+                          photoButton(item.selfie_photo_url, `Selfie: ${item.full_name}`, 'Selfie de verificación')
+                        ) : (
+                          <div className="rounded-md aspect-[4/3] bg-ubii-warn-bg border border-ubii-warn/30 flex flex-col items-center justify-center text-center p-2">
+                            <AlertTriangle className="w-5 h-5 text-ubii-warn mb-1" strokeWidth={1.75} aria-hidden="true" />
+                            <span className="text-meta font-semibold text-ubii-warn">Sin selfie adjunta</span>
                           </div>
-                        </div>
-                      ) : (
-                        <div className="rounded-2xl aspect-[4/3] bg-amber-500/5 border border-amber-500/20 flex flex-col items-center justify-center text-center p-2">
-                          <AlertTriangle className="w-5 h-5 text-amber-400 mb-1" />
-                          <span className="text-[10px] font-semibold text-amber-300">Sin selfie adjunto</span>
-                        </div>
-                      )}
+                        )}
+                      </div>
                     </div>
-                  </div>
 
-                  {/* Action buttons: cada uno exige su propio permiso */}
-                  {(canApproveKyc || canRejectKyc) && (
-                  <div className="flex gap-2 pt-1 border-t border-white/5">
-                    {canRejectKyc && (
-                    <button
-                      type="button"
-                      onClick={() => handleRejectKyc(item)}
-                      disabled={processingId === item.profile_id}
-                      className="flex-1 py-2.5 rounded-2xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 font-bold text-xs flex items-center justify-center gap-1.5 transition disabled:opacity-50"
-                    >
-                      <XCircle className="w-4 h-4" />
-                      <span>Rechazar</span>
-                    </button>
+                    {/* Acciones: cada una exige su propio permiso */}
+                    {(canApproveKyc || canRejectKyc) && !isRejecting && (
+                      <div className="flex gap-2 pt-3 border-t border-ubii-border">
+                        {canRejectKyc && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRejecting({
+                                kind: 'kyc',
+                                id: item.profile_id,
+                                label: item.full_name,
+                                reason: DEFAULT_REJECT_REASONS.kyc,
+                              })
+                            }
+                            disabled={isProcessing}
+                            className="ubii-btn-danger flex-1"
+                          >
+                            <XCircle className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                            <span>Rechazar</span>
+                          </button>
+                        )}
+
+                        {canApproveKyc && (
+                          <button
+                            type="button"
+                            onClick={() => handleApproveKyc(item)}
+                            disabled={isProcessing}
+                            className="ubii-btn-primary flex-1"
+                          >
+                            {isProcessing ? (
+                              <>
+                                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                                <span>Procesando…</span>
+                              </>
+                            ) : (
+                              <>
+                                <CheckCircle2 className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                                <span>Aprobar y activar línea</span>
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </div>
                     )}
 
-                    {canApproveKyc && (
-                    <button
-                      type="button"
-                      onClick={() => handleApproveKyc(item)}
-                      disabled={processingId === item.profile_id}
-                      className="flex-1 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:opacity-95 text-black font-extrabold text-xs flex items-center justify-center gap-1.5 transition shadow-lg shadow-emerald-900/20 disabled:opacity-50"
-                    >
-                      {processingId === item.profile_id ? (
-                        <div className="w-4 h-4 border-2 border-black border-t-transparent rounded-full animate-spin" />
-                      ) : (
-                        <>
-                          <CheckCircle2 className="w-4 h-4 fill-black text-emerald-500" />
-                          <span>Aprobar y Activar Línea</span>
-                        </>
-                      )}
-                    </button>
+                    {isRejecting && (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          handleRejectKyc(item, rejecting.reason);
+                        }}
+                        className="pt-3 border-t border-ubii-border space-y-3"
+                      >
+                        <div>
+                          <label htmlFor={`reject-kyc-${item.profile_id}`} className="ubii-label">
+                            Motivo del rechazo para {item.full_name}
+                          </label>
+                          <textarea
+                            id={`reject-kyc-${item.profile_id}`}
+                            rows={2}
+                            value={rejecting.reason}
+                            onChange={(e) => setRejecting({ ...rejecting, reason: e.target.value })}
+                            required
+                            className="ubii-input h-auto py-2 resize-none"
+                          />
+                          <p className="ubii-help">El motivo queda en la bitácora y se le informa al solicitante.</p>
+                        </div>
+                        <div className="flex gap-2">
+                          <button type="submit" disabled={isProcessing || !rejecting.reason.trim()} className="ubii-btn-danger flex-1">
+                            {isProcessing ? 'Rechazando…' : 'Confirmar rechazo'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRejecting(null)}
+                            disabled={isProcessing}
+                            className="ubii-btn-secondary flex-1"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      </form>
                     )}
-                  </div>
-                  )}
-                </div>
-              ))
+                  </article>
+                );
+              })
             )}
           </div>
         )}
 
-        {/* TAB 2: RECONCILIATION PAYMENTS DESK */}
+        {/* TAB 2: CONCILIACION DE PAGOS */}
         {activeTab === 'payments' && (
-          <div className="flex-1 overflow-y-auto space-y-3 pr-1 no-scrollbar py-2">
+          <div className="space-y-3">
             {isPaymentsLoading ? (
-              <div className="py-12 text-center text-xs text-slate-400 space-y-2">
-                <RefreshCw className="w-6 h-6 animate-spin mx-auto text-ubii-cyan" />
-                <p>Cargando pagos pendientes...</p>
-              </div>
+              <LoadingBlock label="Cargando pagos pendientes…" />
             ) : paymentList.length === 0 ? (
-              <div className="py-12 text-center text-xs text-slate-400 space-y-2">
-                <CheckCircle2 className="w-10 h-10 text-emerald-400 mx-auto" />
-                <p className="font-bold text-white text-sm">Conciliación al Día</p>
-                <p className="text-slate-500">No hay pagos pendientes por conciliar en este momento.</p>
-              </div>
+              <EmptyBlock title="Conciliación al día" message="No hay pagos pendientes por conciliar en este momento." />
             ) : (
-              paymentList.map((pay) => (
-                <div
-                  key={pay.payment_id}
-                  className="p-4 rounded-3xl bg-ubii-cardElevated border border-white/5 hover:border-ubii-cyan/30 transition space-y-3"
-                >
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-white text-sm">{pay.user_full_name}</span>
-                        <span className="text-xs text-slate-400">({pay.cedula_type}-{pay.cedula_number})</span>
+              paymentList.map((pay) => {
+                const isProcessing = processingId === pay.payment_id;
+                const isRejecting = rejecting?.kind === 'payment' && rejecting.id === pay.payment_id;
+                return (
+                  <article key={pay.payment_id} className="ubii-card p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <h3 className="text-h2 text-ubii-ink">{pay.user_full_name}</h3>
+                        <p className="text-meta text-ubii-muted mt-0.5">
+                          <span className="ubii-code">
+                            {pay.cedula_type}-{pay.cedula_number}
+                          </span>{' '}
+                          · Préstamo <span className="ubii-code font-semibold text-ubii-ink">{pay.loan_number}</span> ·
+                          Cuota {pay.installment_number} de {pay.total_installments}
+                        </p>
                       </div>
-                      <span className="text-[11px] text-slate-400 block mt-0.5">
-                        Préstamo: <strong className="text-ubii-cyan">{pay.loan_number}</strong> • Cuota #{pay.installment_number} de {pay.total_installments}
-                      </span>
+
+                      <div className="text-right shrink-0">
+                        <span className="block text-meta text-ubii-muted">Monto a conciliar</span>
+                        <span className="ubii-num text-h2 text-ubii-ink">{formatUSD(pay.amount)} USD</span>
+                      </div>
                     </div>
 
-                    <div className="text-right">
-                      <span className="text-xs text-slate-400 block">Monto a Conciliar:</span>
-                      <span className="font-black text-emerald-400 text-base">
-                        ${Number(pay.amount).toFixed(2)} USD
-                      </span>
-                    </div>
-                  </div>
+                    <dl className="ubii-inset-box p-3 grid grid-cols-2 gap-x-4 gap-y-2 text-meta">
+                      <div>
+                        <dt className="text-ubii-muted">Banco de origen</dt>
+                        <dd className="font-semibold text-ubii-ink mt-0.5">{pay.bank_origin || 'Banesco'}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-ubii-muted">Referencia bancaria</dt>
+                        <dd className="ubii-code font-semibold text-ubii-ink mt-0.5">{pay.reference_number}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-ubii-muted">Método</dt>
+                        <dd className="font-semibold text-ubii-ink mt-0.5">{pay.payment_method}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-ubii-muted">Fecha de registro</dt>
+                        <dd className="font-semibold text-ubii-ink mt-0.5">{formatDate(pay.created_at)}</dd>
+                      </div>
+                    </dl>
 
-                  {/* Bank Reference Details */}
-                  <div className="p-3 rounded-2xl bg-black/40 border border-white/5 text-xs grid grid-cols-2 gap-2">
-                    <div>
-                      <span className="text-slate-500 block text-[10px] uppercase">Banco de Origen:</span>
-                      <span className="font-bold text-white">{pay.bank_origin || 'Banesco'}</span>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block text-[10px] uppercase">Referencia Bancaria:</span>
-                      <span className="font-mono font-bold text-ubii-cyan">{pay.reference_number}</span>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block text-[10px] uppercase">Método:</span>
-                      <span className="text-slate-300 font-semibold uppercase">{pay.payment_method}</span>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block text-[10px] uppercase">Fecha de Registro:</span>
-                      <span className="text-slate-300">{new Date(pay.created_at).toLocaleDateString()}</span>
-                    </div>
-                  </div>
+                    {(canApprovePayments || canRejectPayments) && !isRejecting && (
+                      <div className="flex gap-2 pt-3 border-t border-ubii-border">
+                        {canRejectPayments && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRejecting({
+                                kind: 'payment',
+                                id: pay.payment_id,
+                                label: pay.reference_number,
+                                reason: DEFAULT_REJECT_REASONS.payment,
+                              })
+                            }
+                            disabled={isProcessing}
+                            className="ubii-btn-danger flex-1"
+                          >
+                            <XCircle className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                            <span>Rechazar pago</span>
+                          </button>
+                        )}
 
-                  {/* Action buttons: cada uno exige su propio permiso */}
-                  {(canApprovePayments || canRejectPayments) && (
-                  <div className="flex gap-2 pt-1 border-t border-white/5">
-                    {canRejectPayments && (
-                    <button
-                      type="button"
-                      onClick={() => handleRejectPayment(pay)}
-                      disabled={processingId === pay.payment_id}
-                      className="flex-1 py-2.5 rounded-2xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 font-bold text-xs flex items-center justify-center gap-1.5 transition disabled:opacity-50"
-                    >
-                      <XCircle className="w-4 h-4" />
-                      <span>Rechazar Pago</span>
-                    </button>
+                        {canApprovePayments && (
+                          <button
+                            type="button"
+                            onClick={() => handleApprovePayment(pay)}
+                            disabled={isProcessing}
+                            className="ubii-btn-primary flex-1"
+                          >
+                            {isProcessing ? (
+                              <>
+                                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                                <span>Procesando…</span>
+                              </>
+                            ) : (
+                              <>
+                                <CheckCircle2 className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                                <span>Conciliar pago</span>
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </div>
                     )}
 
-                    {canApprovePayments && (
-                    <button
-                      type="button"
-                      onClick={() => handleApprovePayment(pay)}
-                      disabled={processingId === pay.payment_id}
-                      className="flex-1 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:opacity-95 text-black font-extrabold text-xs flex items-center justify-center gap-1.5 transition shadow-lg shadow-emerald-900/20 disabled:opacity-50"
-                    >
-                      {processingId === pay.payment_id ? (
-                        <div className="w-4 h-4 border-2 border-black border-t-transparent rounded-full animate-spin" />
-                      ) : (
-                        <>
-                          <CheckCircle2 className="w-4 h-4 fill-black text-emerald-500" />
-                          <span>Conciliar en 1 Toque</span>
-                        </>
-                      )}
-                    </button>
+                    {isRejecting && (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          handleRejectPayment(pay, rejecting.reason);
+                        }}
+                        className="pt-3 border-t border-ubii-border space-y-3"
+                      >
+                        <div>
+                          <label htmlFor={`reject-payment-${pay.payment_id}`} className="ubii-label">
+                            Motivo del rechazo de la referencia {pay.reference_number}
+                          </label>
+                          <textarea
+                            id={`reject-payment-${pay.payment_id}`}
+                            rows={2}
+                            value={rejecting.reason}
+                            onChange={(e) => setRejecting({ ...rejecting, reason: e.target.value })}
+                            required
+                            className="ubii-input h-auto py-2 resize-none"
+                          />
+                        </div>
+                        <div className="flex gap-2">
+                          <button type="submit" disabled={isProcessing || !rejecting.reason.trim()} className="ubii-btn-danger flex-1">
+                            {isProcessing ? 'Rechazando…' : 'Confirmar rechazo'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRejecting(null)}
+                            disabled={isProcessing}
+                            className="ubii-btn-secondary flex-1"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      </form>
                     )}
-                  </div>
-                  )}
-                </div>
-              ))
+                  </article>
+                );
+              })
             )}
           </div>
         )}
 
         {/* TAB 3: MESA DE PERSONAL (permisos granulares) */}
         {activeTab === 'team' && (
-          <div className="flex-1 overflow-y-auto space-y-3 pr-1 no-scrollbar py-2">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[11px] text-slate-400">
-                Quien opera la mesa de verificacion KYC puede ser mas de una persona: el
-                rol define el alcance por defecto y aqui se ajusta persona por persona.
+          <div className="space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <p className="text-meta text-ubii-muted">
+                El rol define el alcance por defecto; aquí se ajusta persona por persona.
               </p>
               <button
                 type="button"
                 onClick={() => setStaffFormOpen((v) => !v)}
-                className="shrink-0 px-3 py-2 rounded-2xl bg-ubii-purple/20 text-ubii-purpleLight border border-ubii-purple/30 font-bold text-[11px] transition"
+                className="ubii-btn-secondary shrink-0"
               >
-                {staffFormOpen ? 'Cancelar alta' : '+ Alta de personal'}
+                {staffFormOpen ? 'Cancelar alta' : 'Alta de personal'}
               </button>
             </div>
 
             {staffFormOpen && (
-              <div className="p-4 rounded-3xl bg-ubii-cardElevated border border-ubii-purple/30 space-y-3">
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="email"
-                    value={newMember.email}
-                    onChange={(e) => setNewMember({ ...newMember, email: e.target.value })}
-                    placeholder="correo@ubii.dev"
-                    className="px-3 py-2 rounded-xl bg-black/40 border border-white/10 text-xs text-white outline-none focus:border-ubii-cyan"
-                  />
-                  <input
-                    type="password"
-                    value={newMember.password}
-                    onChange={(e) => setNewMember({ ...newMember, password: e.target.value })}
-                    placeholder="Contrasena (min. 8)"
-                    className="px-3 py-2 rounded-xl bg-black/40 border border-white/10 text-xs text-white outline-none focus:border-ubii-cyan"
-                  />
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleCreateMember();
+                }}
+                className="ubii-card p-4 space-y-3"
+              >
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="staff-email" className="ubii-label">
+                      Correo
+                    </label>
+                    <input
+                      id="staff-email"
+                      type="email"
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={newMember.email}
+                      onChange={(e) => setNewMember({ ...newMember, email: e.target.value })}
+                      placeholder="correo@ubii.dev"
+                      required
+                      className="ubii-input"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="staff-password" className="ubii-label">
+                      Contraseña (mínimo 8)
+                    </label>
+                    <input
+                      id="staff-password"
+                      type="password"
+                      autoComplete="new-password"
+                      value={newMember.password}
+                      onChange={(e) => setNewMember({ ...newMember, password: e.target.value })}
+                      required
+                      className="ubii-input"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="staff-full-name" className="ubii-label">
+                      Nombre y apellido
+                    </label>
+                    <input
+                      id="staff-full-name"
+                      type="text"
+                      autoComplete="off"
+                      value={newMember.fullName}
+                      onChange={(e) => setNewMember({ ...newMember, fullName: e.target.value })}
+                      required
+                      className="ubii-input"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="staff-phone" className="ubii-label">
+                      Teléfono (opcional)
+                    </label>
+                    <input
+                      id="staff-phone"
+                      type="tel"
+                      autoComplete="off"
+                      value={newMember.phone}
+                      onChange={(e) => setNewMember({ ...newMember, phone: e.target.value })}
+                      className="ubii-input ubii-num"
+                    />
+                  </div>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={newMember.fullName}
-                    onChange={(e) => setNewMember({ ...newMember, fullName: e.target.value })}
-                    placeholder="Nombre y apellido"
-                    className="px-3 py-2 rounded-xl bg-black/40 border border-white/10 text-xs text-white outline-none focus:border-ubii-cyan"
-                  />
-                  <input
-                    type="tel"
-                    value={newMember.phone}
-                    onChange={(e) => setNewMember({ ...newMember, phone: e.target.value })}
-                    placeholder="Telefono (opcional)"
-                    className="px-3 py-2 rounded-xl bg-black/40 border border-white/10 text-xs text-white outline-none focus:border-ubii-cyan"
-                  />
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  <select
-                    value={newMember.cedulaType}
-                    onChange={(e) => setNewMember({ ...newMember, cedulaType: e.target.value })}
-                    className="px-3 py-2 rounded-xl bg-black/40 border border-white/10 text-xs text-white outline-none"
-                  >
-                    <option value="V">V</option>
-                    <option value="E">E</option>
-                  </select>
-                  <input
-                    type="text"
-                    value={newMember.cedulaNumber}
-                    onChange={(e) => setNewMember({ ...newMember, cedulaNumber: e.target.value })}
-                    placeholder="Cedula"
-                    className="px-3 py-2 rounded-xl bg-black/40 border border-white/10 text-xs text-white outline-none focus:border-ubii-cyan"
-                  />
-                  <select
-                    value={newMember.role}
-                    onChange={(e) => setNewMember({ ...newMember, role: e.target.value })}
-                    className="px-3 py-2 rounded-xl bg-black/40 border border-white/10 text-xs text-white outline-none"
-                  >
-                    {Object.keys(STAFF_ROLE_LABELS).map((r) => (
-                      <option key={r} value={r}>
-                        {STAFF_ROLE_LABELS[r]}
-                      </option>
-                    ))}
-                  </select>
+
+                <div className="grid sm:grid-cols-3 gap-3">
+                  <div>
+                    <label htmlFor="staff-cedula-type" className="ubii-label">
+                      Tipo
+                    </label>
+                    <select
+                      id="staff-cedula-type"
+                      value={newMember.cedulaType}
+                      onChange={(e) => setNewMember({ ...newMember, cedulaType: e.target.value })}
+                      className="ubii-input"
+                    >
+                      <option value="V">V</option>
+                      <option value="E">E</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="staff-cedula-number" className="ubii-label">
+                      Cédula
+                    </label>
+                    <input
+                      id="staff-cedula-number"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      value={newMember.cedulaNumber}
+                      onChange={(e) => setNewMember({ ...newMember, cedulaNumber: e.target.value })}
+                      required
+                      className="ubii-input ubii-num"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="staff-role" className="ubii-label">
+                      Rol
+                    </label>
+                    <select
+                      id="staff-role"
+                      value={newMember.role}
+                      onChange={(e) => setNewMember({ ...newMember, role: e.target.value })}
+                      className="ubii-input"
+                    >
+                      {Object.keys(STAFF_ROLE_LABELS).map((r) => (
+                        <option key={r} value={r}>
+                          {STAFF_ROLE_LABELS[r]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
 
                 {Object.keys(catalog.catalog).length > 0 && (
-                  <div className="space-y-1">
-                    <span className="text-[10px] uppercase font-bold text-slate-400">
-                      Permisos adicionales (ademas de los de su rol)
-                    </span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {Object.keys(catalog.catalog).map((key) => (
-                        <button
-                          key={key}
-                          type="button"
-                          onClick={() =>
-                            setNewMember({
-                              ...newMember,
-                              permissions: {
-                                ...newMember.permissions,
-                                [key]: !newMember.permissions[key],
-                              },
-                            })
-                          }
-                          className={`px-2 py-1 rounded-lg text-[10px] font-bold border transition ${
-                            newMember.permissions[key]
-                              ? 'bg-ubii-cyan/20 text-ubii-cyan border-ubii-cyan/40'
-                              : 'bg-black/40 text-slate-400 border-white/10'
-                          }`}
-                        >
-                          {STAFF_PERMISSION_LABELS[key] || key}
-                        </button>
-                      ))}
+                  <fieldset>
+                    <legend className="ubii-label">Permisos adicionales (además de los de su rol)</legend>
+                    <div className="flex flex-wrap gap-2">
+                      {Object.keys(catalog.catalog).map((key) => {
+                        const selected = !!newMember.permissions[key];
+                        return (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() =>
+                              setNewMember({
+                                ...newMember,
+                                permissions: {
+                                  ...newMember.permissions,
+                                  [key]: !newMember.permissions[key],
+                                },
+                              })
+                            }
+                            aria-pressed={selected}
+                            className={`min-h-[36px] px-2.5 rounded-sm border text-meta font-semibold transition-colors duration-150 ease-ubii ${
+                              selected
+                                ? 'bg-ubii-inset border-ubii-accent text-ubii-accent'
+                                : 'bg-ubii-surface border-ubii-border text-ubii-ink hover:bg-ubii-inset/60'
+                            }`}
+                          >
+                            {STAFF_PERMISSION_LABELS[key] || key}
+                          </button>
+                        );
+                      })}
                     </div>
-                  </div>
+                  </fieldset>
                 )}
 
-                <button
-                  type="button"
-                  onClick={handleCreateMember}
-                  className="w-full py-2.5 rounded-2xl bg-gradient-to-r from-ubii-purple to-ubii-cyan text-black font-extrabold text-xs transition"
-                >
+                <button type="submit" className="ubii-btn-primary w-full">
                   Crear miembro del personal
                 </button>
-              </div>
+              </form>
             )}
 
             {isStaffLoading ? (
-              <div className="py-12 text-center text-xs text-slate-400 space-y-2">
-                <RefreshCw className="w-6 h-6 animate-spin mx-auto text-ubii-cyan" />
-                <p>Cargando personal...</p>
-              </div>
+              <LoadingBlock label="Cargando personal…" />
             ) : (
-              staffList.map((row) => (
-                <div
-                  key={row.staff_id}
-                  className="p-4 rounded-3xl bg-ubii-cardElevated border border-white/5 space-y-3"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h3 className="font-bold text-white text-sm">{row.full_name}</h3>
-                      <span className="text-[11px] text-slate-400">{row.email}</span>
+              staffList.map((row) => {
+                const isGranting = grantingStaffId === row.staff_id;
+                const grantable = Object.keys(catalog.catalog).filter((key) => !row.permissions.includes(key));
+                return (
+                  <article key={row.staff_id} className="ubii-card p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <h3 className="text-h2 text-ubii-ink">{row.full_name}</h3>
+                        <p className="text-meta text-ubii-muted break-all">{row.email}</p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <label htmlFor={`role-${row.staff_id}`} className="sr-only">
+                          Rol de {row.full_name}
+                        </label>
+                        <select
+                          id={`role-${row.staff_id}`}
+                          value={row.role}
+                          onChange={(e) => handleChangeRole(row, e.target.value)}
+                          className="ubii-input h-10 w-auto text-meta"
+                        >
+                          {Object.keys(STAFF_ROLE_LABELS).map((r) => (
+                            <option key={r} value={r}>
+                              {STAFF_ROLE_LABELS[r]}
+                            </option>
+                          ))}
+                        </select>
+                        {row.status !== 'active' && <span className="ubii-badge-warn mt-1">{row.status}</span>}
+                      </div>
                     </div>
-                    <div className="text-right">
-                      <select
-                        value={row.role}
-                        onChange={(e) => handleChangeRole(row, e.target.value)}
-                        className="px-2 py-1 rounded-lg bg-ubii-purple/20 text-ubii-purpleLight border border-ubii-purple/30 text-[10px] font-bold outline-none"
-                      >
-                        {Object.keys(STAFF_ROLE_LABELS).map((r) => (
-                          <option key={r} value={r} className="bg-ubii-card text-white">
-                            {STAFF_ROLE_LABELS[r]}
-                          </option>
-                        ))}
-                      </select>
-                      {row.status !== 'active' && (
-                        <span className="block mt-1 text-[10px] text-amber-400 font-bold uppercase">
-                          {row.status}
-                        </span>
-                      )}
-                    </div>
-                  </div>
 
-                  <div className="flex flex-wrap gap-1.5">
-                    {row.permissions.map((perm) => (
-                      <span
-                        key={perm}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/10 text-emerald-300 border border-emerald-500/25 text-[10px] font-bold"
-                      >
-                        {STAFF_PERMISSION_LABELS[perm] || perm}
+                    <div className="flex flex-wrap gap-2">
+                      {row.permissions.map((perm) => (
+                        <span key={perm} className="ubii-badge-ok pr-1">
+                          {STAFF_PERMISSION_LABELS[perm] || perm}
+                          <button
+                            type="button"
+                            onClick={() => handleTogglePermission(row, perm, 'revoke')}
+                            className="w-6 h-6 -my-0.5 inline-flex items-center justify-center rounded-sm text-ubii-ok hover:bg-ubii-ok/15 transition-colors duration-150 ease-ubii"
+                            aria-label={`Quitar el permiso ${STAFF_PERMISSION_LABELS[perm] || perm} a ${row.full_name}`}
+                          >
+                            <X className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
+                          </button>
+                        </span>
+                      ))}
+                      {!isGranting && (
                         <button
                           type="button"
-                          onClick={() => handleTogglePermission(row, perm, 'revoke')}
-                          className="text-emerald-400 hover:text-rose-400 transition"
-                          title="Quitar este permiso"
+                          onClick={() => {
+                            setGrantingStaffId(row.staff_id);
+                            setGrantPermission(grantable[0] || '');
+                          }}
+                          disabled={grantable.length === 0}
+                          className="ubii-badge border-dashed border-ubii-accent text-ubii-accent hover:bg-ubii-inset transition-colors duration-150 ease-ubii disabled:opacity-50"
                         >
-                          <X className="w-3 h-3" />
+                          <Plus className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
+                          Permiso
                         </button>
-                      </span>
-                    ))}
-                    <button
-                      type="button"
-                      onClick={() => handleGrantPermission(row)}
-                      className="px-2 py-1 rounded-lg bg-ubii-cyan/10 text-ubii-cyan border border-ubii-cyan/25 text-[10px] font-bold transition"
-                      title="Otorgar un permiso adicional"
-                    >
-                      + Permiso
-                    </button>
-                  </div>
+                      )}
+                    </div>
 
-                  {row.revoked.length > 0 && (
-                    <p className="text-[10px] text-rose-300/80">
-                      Retirados: {row.revoked.map((p) => STAFF_PERMISSION_LABELS[p] || p).join(', ')}
-                    </p>
-                  )}
-                </div>
-              ))
+                    {isGranting && (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (grantPermission) handleTogglePermission(row, grantPermission, 'grant');
+                        }}
+                        className="ubii-inset-box p-3 flex flex-wrap items-end gap-2"
+                      >
+                        <div className="flex-1 min-w-[200px]">
+                          <label htmlFor={`grant-${row.staff_id}`} className="ubii-label">
+                            Permiso a otorgar a {row.full_name}
+                          </label>
+                          <select
+                            id={`grant-${row.staff_id}`}
+                            value={grantPermission}
+                            onChange={(e) => setGrantPermission(e.target.value)}
+                            className="ubii-input"
+                          >
+                            {grantable.map((key) => (
+                              <option key={key} value={key}>
+                                {STAFF_PERMISSION_LABELS[key] || key} ({key})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <button type="submit" disabled={!grantPermission} className="ubii-btn-primary">
+                          Otorgar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setGrantingStaffId(null);
+                            setGrantPermission('');
+                          }}
+                          className="ubii-btn-secondary"
+                        >
+                          Cancelar
+                        </button>
+                      </form>
+                    )}
+
+                    {row.revoked.length > 0 && (
+                      <p className="text-meta text-ubii-danger">
+                        Retirados: {row.revoked.map((p) => STAFF_PERMISSION_LABELS[p] || p).join(', ')}
+                      </p>
+                    )}
+                  </article>
+                );
+              })
             )}
           </div>
         )}
 
-        {/* TAB 3: GAMIFICATION RULES EDITOR */}
+        {/* TAB 4: REGLAS DE GAMIFICACION */}
         {activeTab === 'gamification' && (
-          <div className="flex-1 overflow-y-auto space-y-4 pr-1 no-scrollbar py-2">
+          <div className="space-y-4">
             {isRulesLoading || !gamificationRules ? (
-              <div className="py-12 text-center text-xs text-slate-400 space-y-2">
-                <RefreshCw className="w-6 h-6 animate-spin mx-auto text-ubii-cyan" />
-                <p>Cargando reglas de gamificación...</p>
-              </div>
-            ) : (() => {
-              const defaultRates: Record<string, number> = {
-                bronce: 0,
-                plata: 0.035,
-                oro: 0.02,
-                platino: 0.01,
-              };
-              const rates = gamificationRules.tier_interest || defaultRates;
-              const tiers = gamificationRules.tiers;
-              const topTier = tiers[tiers.length - 1];
-              const totalCuotasTop = topTier ? topTier.required_streak : 0;
-
-              let totalProfitBeforeTop = 0;
-              const tierMetrics = tiers.map((tier, idx) => {
-                const rate = Number(rates[tier.id] ?? defaultRates[tier.id] ?? 0);
-                const profitPer4wLoan = Number((tier.limit * rate).toFixed(2));
-                const nextTier = tiers[idx + 1];
-                const installmentsInTier = nextTier
-                  ? Math.max(0, nextTier.required_streak - tier.required_streak)
-                  : 4;
-                const loansInTier = installmentsInTier / 4;
-                const tierProfit = Number((loansInTier * profitPer4wLoan).toFixed(2));
-                if (nextTier) totalProfitBeforeTop += tierProfit;
-                return {
-                  rate,
-                  profitPer4wLoan,
-                  installmentsInTier,
-                  tierProfit,
-                  isTop: !nextTier,
+              <LoadingBlock label="Cargando reglas de gamificación…" />
+            ) : (
+              (() => {
+                const defaultRates: Record<string, number> = {
+                  bronce: 0,
+                  plata: 0.035,
+                  oro: 0.02,
+                  platino: 0.01,
                 };
-              });
+                const rates = gamificationRules.tier_interest || defaultRates;
+                const tiers = gamificationRules.tiers;
+                const topTier = tiers[tiers.length - 1];
+                const totalCuotasTop = topTier ? topTier.required_streak : 0;
 
-              const platinoCycleProfit = tierMetrics[tierMetrics.length - 1]?.profitPer4wLoan || 0;
-              const isFastClimb = totalCuotasTop < 20;
+                let totalProfitBeforeTop = 0;
+                const tierMetrics = tiers.map((tier, idx) => {
+                  const rate = Number(rates[tier.id] ?? defaultRates[tier.id] ?? 0);
+                  const profitPer4wLoan = Number((tier.limit * rate).toFixed(2));
+                  const nextTier = tiers[idx + 1];
+                  const installmentsInTier = nextTier
+                    ? Math.max(0, nextTier.required_streak - tier.required_streak)
+                    : 4;
+                  const loansInTier = installmentsInTier / 4;
+                  const tierProfit = Number((loansInTier * profitPer4wLoan).toFixed(2));
+                  if (nextTier) totalProfitBeforeTop += tierProfit;
+                  return {
+                    rate,
+                    profitPer4wLoan,
+                    installmentsInTier,
+                    tierProfit,
+                    isTop: !nextTier,
+                  };
+                });
 
-              const tierStyles: Record<string, { border: string; badge: string; accent: string }> = {
-                bronce: {
-                  border: 'border-amber-600/40 bg-gradient-to-br from-amber-950/30 to-ubii-cardElevated',
-                  badge: 'bg-amber-500/20 text-amber-300 border-amber-500/30',
-                  accent: 'text-amber-400',
-                },
-                plata: {
-                  border: 'border-slate-400/35 bg-gradient-to-br from-slate-800/40 to-ubii-cardElevated',
-                  badge: 'bg-slate-400/20 text-slate-200 border-slate-400/30',
-                  accent: 'text-slate-200',
-                },
-                oro: {
-                  border: 'border-yellow-400/40 bg-gradient-to-br from-yellow-950/25 to-ubii-cardElevated',
-                  badge: 'bg-yellow-500/20 text-yellow-300 border-yellow-500/30',
-                  accent: 'text-yellow-400',
-                },
-                platino: {
-                  border: 'border-ubii-cyan/40 bg-gradient-to-br from-ubii-purpleDark/40 to-ubii-cardElevated',
-                  badge: 'bg-ubii-cyan/20 text-ubii-cyan border-ubii-cyan/30',
-                  accent: 'text-ubii-cyan',
-                },
-              };
+                const platinoCycleProfit = tierMetrics[tierMetrics.length - 1]?.profitPer4wLoan || 0;
+                const isFastClimb = totalCuotasTop < 20;
 
-              return (
-                <div className="space-y-4">
-                  {/* Proyección financiera en vivo */}
-                  <div className="p-4 rounded-2xl bg-gradient-to-br from-ubii-purpleDark/50 via-ubii-cardElevated to-slate-900 border border-ubii-cyan/30 shadow-lg space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <div className="w-8 h-8 rounded-xl bg-emerald-500/20 flex items-center justify-center text-emerald-400">
-                          <TrendingUp className="w-4 h-4" />
+                return (
+                  <div className="space-y-4">
+                    {/* Proyeccion financiera en vivo */}
+                    <div className="ubii-card p-4 space-y-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-start gap-2.5">
+                          <TrendingUp className="w-5 h-5 text-ubii-accent shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden="true" />
+                          <div>
+                            <h3 className="text-h2 text-ubii-ink">Proyección de ganancias por cliente</h3>
+                            <p className="text-meta text-ubii-muted">
+                              Calculada en vivo con préstamos de 4 semanas al cupo máximo.
+                            </p>
+                          </div>
                         </div>
-                        <div>
-                          <span className="text-xs font-extrabold text-white block">
-                            Proyección de Ganancias por Cliente
-                          </span>
-                          <span className="text-[10px] text-slate-400">
-                            Calculado en vivo con préstamos de 4 semanas al cupo máximo
-                          </span>
+                        <span className={isFastClimb ? 'ubii-badge-danger shrink-0' : 'ubii-badge-ok shrink-0'}>
+                          {isFastClimb ? 'Riesgo: ascenso rápido' : 'Esquema sostenible'}
+                        </span>
+                      </div>
+
+                      <dl className="grid grid-cols-3 gap-3 text-meta">
+                        <div className="ubii-inset-box p-2.5">
+                          <dt className="text-ubii-muted">Ganancia hasta Platino</dt>
+                          <dd className="ubii-num text-body font-semibold text-ubii-ink mt-0.5">
+                            +{formatUSD(totalProfitBeforeTop)}
+                          </dd>
+                          <dd className="text-ubii-muted">en {totalCuotasTop} cuotas</dd>
                         </div>
-                      </div>
-                      <span
-                        className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold border ${
-                          isFastClimb
-                            ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
-                            : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
-                        }`}
-                      >
-                        {isFastClimb ? 'Riesgo: ascenso rápido' : 'Esquema sostenible'}
-                      </span>
+                        <div className="ubii-inset-box p-2.5">
+                          <dt className="text-ubii-muted">Por ciclo en Platino</dt>
+                          <dd className="ubii-num text-body font-semibold text-ubii-ink mt-0.5">
+                            +{formatUSD(platinoCycleProfit)}
+                          </dd>
+                          <dd className="text-ubii-muted">cada 4 semanas</dd>
+                        </div>
+                        <div className="ubii-inset-box p-2.5">
+                          <dt className="text-ubii-muted">Techo por cuota</dt>
+                          <dd className="ubii-num text-body font-semibold text-ubii-ink mt-0.5">
+                            +{gamificationRules.points_per_installment} pts
+                          </dd>
+                          <dd className="text-ubii-muted">máx. {gamificationRules.max_score} pts</dd>
+                        </div>
+                      </dl>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2">
-                      <div className="p-2.5 rounded-xl bg-black/30 border border-white/5">
-                        <span className="text-[10px] text-slate-400 block">Ganancia hasta Platino</span>
-                        <span className="text-sm font-black text-emerald-400">
-                          +${totalProfitBeforeTop.toFixed(2)}
-                        </span>
-                        <span className="text-[9px] text-slate-500 block">en {totalCuotasTop} cuotas</span>
+                    {/* Parametros globales de puntuacion */}
+                    <div className="ubii-card p-4 grid sm:grid-cols-2 gap-3">
+                      <div>
+                        <span className="ubii-label">Puntos por cuota saldada</span>
+                        <NumberStepper
+                          value={gamificationRules.points_per_installment}
+                          min={0}
+                          max={500}
+                          step={5}
+                          label="Puntos por cuota saldada"
+                          onChange={(val) =>
+                            setGamificationRules({
+                              ...gamificationRules,
+                              points_per_installment: Math.round(val),
+                            })
+                          }
+                        />
                       </div>
-                      <div className="p-2.5 rounded-xl bg-black/30 border border-white/5">
-                        <span className="text-[10px] text-slate-400 block">Por ciclo en Platino</span>
-                        <span className="text-sm font-black text-ubii-cyan">
-                          +${platinoCycleProfit.toFixed(2)}
-                        </span>
-                        <span className="text-[9px] text-slate-500 block">cada 4 semanas</span>
-                      </div>
-                      <div className="p-2.5 rounded-xl bg-black/30 border border-white/5">
-                        <span className="text-[10px] text-slate-400 block">Techo por cuota</span>
-                        <span className="text-sm font-black text-white">
-                          +{gamificationRules.points_per_installment} pts
-                        </span>
-                        <span className="text-[9px] text-slate-500 block">máx {gamificationRules.max_score} pts</span>
+                      <div>
+                        <span className="ubii-label">Score máximo</span>
+                        <NumberStepper
+                          value={gamificationRules.max_score}
+                          min={100}
+                          max={10000}
+                          step={50}
+                          label="Score máximo"
+                          onChange={(val) =>
+                            setGamificationRules({
+                              ...gamificationRules,
+                              max_score: Math.round(val),
+                            })
+                          }
+                        />
                       </div>
                     </div>
-                  </div>
 
-                  {/* Parámetros globales de puntuación */}
-                  <div className="grid grid-cols-2 gap-3 p-4 rounded-2xl bg-ubii-cardElevated border border-white/10">
-                    <div>
-                      <label className="text-[11px] font-semibold text-slate-300 block mb-1.5">
-                        Puntos por cuota saldada
-                      </label>
-                      <NumberStepper
-                        value={gamificationRules.points_per_installment}
-                        min={0}
-                        max={500}
-                        step={5}
-                        onChange={(val) =>
-                          setGamificationRules({
-                            ...gamificationRules,
-                            points_per_installment: Math.round(val),
-                          })
-                        }
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-semibold text-slate-300 block mb-1.5">
-                        Score máximo
-                      </label>
-                      <NumberStepper
-                        value={gamificationRules.max_score}
-                        min={100}
-                        max={10000}
-                        step={50}
-                        onChange={(val) =>
-                          setGamificationRules({
-                            ...gamificationRules,
-                            max_score: Math.round(val),
-                          })
-                        }
-                      />
-                    </div>
-                  </div>
+                    {/* Tarjetas por nivel */}
+                    <div className="space-y-3">
+                      {tiers.map((tier, idx) => {
+                        const m = tierMetrics[idx];
+                        return (
+                          <div key={tier.id} className="ubii-card p-4 space-y-3">
+                            <div className="flex items-center justify-between gap-3">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <Award className="w-5 h-5 text-ubii-brass shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                                <span className="ubii-badge-neutral">{tier.id}</span>
+                                <span className="ubii-num text-meta text-ubii-muted">Tasa {formatRate(m.rate)}/mes</span>
+                              </div>
+                              <div className="min-w-0">
+                                <label htmlFor={`tier-label-${tier.id}`} className="sr-only">
+                                  Nombre del nivel {tier.id}
+                                </label>
+                                <input
+                                  id={`tier-label-${tier.id}`}
+                                  type="text"
+                                  value={tier.label}
+                                  onChange={(e) => {
+                                    const next = [...tiers];
+                                    next[idx] = { ...tier, label: e.target.value };
+                                    setGamificationRules({ ...gamificationRules, tiers: next });
+                                  }}
+                                  className="ubii-input h-10 w-48 text-meta text-right"
+                                />
+                              </div>
+                            </div>
 
-                  {/* Tarjetas por nivel */}
-                  <div className="space-y-3">
-                    {tiers.map((tier, idx) => {
-                      const style = tierStyles[tier.id] || tierStyles.bronce;
-                      const m = tierMetrics[idx];
-                      return (
-                        <div
-                          key={tier.id}
-                          className={`p-4 rounded-2xl border ${style.border} space-y-3 transition`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
-                              <Award className={`w-4 h-4 ${style.accent}`} />
-                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase border ${style.badge}`}>
-                                {tier.id}
+                            <div className="grid grid-cols-3 gap-2">
+                              <div>
+                                <span className="ubii-label">Cupo (USD)</span>
+                                <NumberStepper
+                                  value={tier.limit}
+                                  min={1}
+                                  step={10}
+                                  prefix="$"
+                                  label={`Cupo del nivel ${tier.id}`}
+                                  onChange={(val) => {
+                                    const next = [...tiers];
+                                    next[idx] = { ...tier, limit: Number(val.toFixed(2)) };
+                                    setGamificationRules({ ...gamificationRules, tiers: next });
+                                  }}
+                                />
+                              </div>
+                              <div>
+                                <span className="ubii-label">Cuotas req.</span>
+                                <NumberStepper
+                                  value={tier.required_streak}
+                                  min={0}
+                                  step={1}
+                                  label={`Cuotas requeridas del nivel ${tier.id}`}
+                                  onChange={(val) => {
+                                    const next = [...tiers];
+                                    next[idx] = { ...tier, required_streak: Math.round(val) };
+                                    setGamificationRules({ ...gamificationRules, tiers: next });
+                                  }}
+                                />
+                              </div>
+                              <div>
+                                <span className="ubii-label">Score mín.</span>
+                                <NumberStepper
+                                  value={tier.min_score}
+                                  min={0}
+                                  max={gamificationRules.max_score}
+                                  step={25}
+                                  label={`Score mínimo del nivel ${tier.id}`}
+                                  onChange={(val) => {
+                                    const next = [...tiers];
+                                    next[idx] = { ...tier, min_score: Math.round(val) };
+                                    setGamificationRules({ ...gamificationRules, tiers: next });
+                                  }}
+                                />
+                              </div>
+                            </div>
+
+                            {/* Ganancia estimada en este nivel */}
+                            <div className="flex items-center justify-between gap-3 pt-2 border-t border-ubii-border text-meta">
+                              <span className="text-ubii-muted">
+                                Ganancia por préstamo (4 semanas):{' '}
+                                <strong className="ubii-num font-semibold text-ubii-ink">{formatUSD(m.profitPer4wLoan)}</strong>
                               </span>
-                              <span className="text-[10px] text-slate-400">
-                                Tasa {(m.rate * 100).toFixed(1)}%/mes
+                              <span className="ubii-num font-semibold text-ubii-ok">
+                                {m.isTop
+                                  ? `+${formatUSD(m.tierProfit)} / ciclo`
+                                  : `+${formatUSD(m.tierProfit)} (${m.installmentsInTier} cuotas)`}
                               </span>
                             </div>
-                            <input
-                              type="text"
-                              value={tier.label}
-                              onChange={(e) => {
-                                const next = [...tiers];
-                                next[idx] = { ...tier, label: e.target.value };
-                                setGamificationRules({ ...gamificationRules, tiers: next });
-                              }}
-                              className="px-2.5 py-1 rounded-lg bg-slate-950/70 border border-white/10 focus:border-ubii-cyan outline-none text-xs font-semibold text-white w-48 text-right"
-                            />
                           </div>
+                        );
+                      })}
+                    </div>
 
-                          <div className="grid grid-cols-3 gap-2">
-                            <div>
-                              <label className="text-[10px] text-slate-400 block mb-1">Cupo ($ USD)</label>
-                              <NumberStepper
-                                value={tier.limit}
-                                min={1}
-                                step={10}
-                                prefix="$"
-                                onChange={(val) => {
-                                  const next = [...tiers];
-                                  next[idx] = { ...tier, limit: Number(val.toFixed(2)) };
-                                  setGamificationRules({ ...gamificationRules, tiers: next });
-                                }}
-                              />
-                            </div>
-                            <div>
-                              <label className="text-[10px] text-slate-400 block mb-1">Cuotas req.</label>
-                              <NumberStepper
-                                value={tier.required_streak}
-                                min={0}
-                                step={1}
-                                onChange={(val) => {
-                                  const next = [...tiers];
-                                  next[idx] = { ...tier, required_streak: Math.round(val) };
-                                  setGamificationRules({ ...gamificationRules, tiers: next });
-                                }}
-                              />
-                            </div>
-                            <div>
-                              <label className="text-[10px] text-slate-400 block mb-1">Score mín.</label>
-                              <NumberStepper
-                                value={tier.min_score}
-                                min={0}
-                                max={gamificationRules.max_score}
-                                step={25}
-                                onChange={(val) => {
-                                  const next = [...tiers];
-                                  next[idx] = { ...tier, min_score: Math.round(val) };
-                                  setGamificationRules({ ...gamificationRules, tiers: next });
-                                }}
-                              />
-                            </div>
-                          </div>
-
-                          {/* Ganancia estimada en este nivel */}
-                          <div className="flex items-center justify-between pt-2 border-t border-white/5 text-[11px]">
-                            <span className="text-slate-400">
-                              Ganancia por préstamo (4 sem.):{' '}
-                              <strong className="text-white">${m.profitPer4wLoan.toFixed(2)}</strong>
-                            </span>
-                            <span className="text-emerald-400 font-bold">
-                              {m.isTop
-                                ? `+$${m.tierProfit.toFixed(2)} / ciclo`
-                                : `+$${m.tierProfit.toFixed(2)} (${m.installmentsInTier} cuotas)`}
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })}
+                    <button
+                      type="button"
+                      disabled={isSavingRules}
+                      onClick={handleSaveRules}
+                      className="ubii-btn-primary w-full"
+                    >
+                      {isSavingRules ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                          <span>Guardando…</span>
+                        </>
+                      ) : (
+                        <>
+                          <Save className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                          <span>Guardar reglas de gamificación</span>
+                        </>
+                      )}
+                    </button>
                   </div>
-
-                  <button
-                    type="button"
-                    disabled={isSavingRules}
-                    onClick={handleSaveRules}
-                    className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-ubii-purple to-ubii-cyan text-black font-extrabold text-xs flex items-center justify-center gap-2 hover:opacity-95 transition shadow-lg disabled:opacity-50"
-                  >
-                    <Save className="w-4 h-4" />
-                    <span>{isSavingRules ? 'Guardando...' : 'Guardar Reglas de Gamificación'}</span>
-                  </button>
-                </div>
-              );
-            })()}
-          </div>
-        )}
-
-        {/* Modal: Zoom in Photo */}
-        {selectedPhoto && (
-          <div
-            onClick={() => setSelectedPhoto(null)}
-            className="fixed inset-0 z-60 bg-black/90 flex flex-col items-center justify-center p-4 animate-fade-in"
-          >
-            <div className="max-w-lg w-full bg-ubii-card border border-white/10 rounded-3xl p-4 text-white relative">
-              <div className="flex items-center justify-between mb-3">
-                <span className="font-bold text-sm">{selectedPhoto.title}</span>
-                <button
-                  onClick={() => setSelectedPhoto(null)}
-                  className="p-1 rounded-lg bg-slate-800 text-slate-400 hover:text-white"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-              <img
-                src={selectedPhoto.url}
-                alt="Zoom"
-                className="w-full h-auto max-h-[70vh] object-contain rounded-2xl"
-              />
-            </div>
+                );
+              })()
+            )}
           </div>
         )}
       </div>
-    </div>
+
+      {/* Foto ampliada */}
+      {selectedPhoto && (
+        <div
+          className="fixed inset-0 z-[70] bg-[rgba(18,24,27,0.75)] flex items-center justify-center p-4"
+          onClick={() => setSelectedPhoto(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={selectedPhoto.title}
+            className="max-w-lg w-full bg-ubii-surface border border-ubii-border rounded-lg shadow-overlay p-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 mb-3">
+              <h3 className="text-h2 text-ubii-ink">{selectedPhoto.title}</h3>
+              <button
+                type="button"
+                onClick={() => setSelectedPhoto(null)}
+                className="ubii-icon-btn -m-2"
+                aria-label="Cerrar foto"
+              >
+                <X className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            </div>
+            <img src={selectedPhoto.url} alt={selectedPhoto.title} className="w-full h-auto max-h-[70vh] object-contain rounded-sm" />
+          </div>
+        </div>
+      )}
+    </ModalShell>
   );
 };
+
+const LoadingBlock: React.FC<{ label: string }> = ({ label }) => (
+  <div className="space-y-2" aria-live="polite">
+    <span className="sr-only">{label}</span>
+    <div className="ubii-skeleton h-28" />
+    <div className="ubii-skeleton h-28" />
+  </div>
+);
+
+const EmptyBlock: React.FC<{ title: string; message: string }> = ({ title, message }) => (
+  <div className="ubii-card p-8 text-center">
+    <CheckCircle2 className="w-8 h-8 text-ubii-ok mx-auto" strokeWidth={1.75} aria-hidden="true" />
+    <p className="text-h2 text-ubii-ink mt-3">{title}</p>
+    <p className="text-meta text-ubii-muted mt-1">{message}</p>
+  </div>
+);

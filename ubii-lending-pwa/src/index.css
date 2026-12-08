@@ -2,73 +2,271 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Cartilla Bimonetaria Ubii — tokens del sistema de diseno.
+ * 92% neutro mineral; el color se reserva a la accion primaria, la Libreta
+ * de Cupo y los estados de riesgo/conciliacion.
+ */
 @layer base {
+  :root {
+    --ubii-ground: #F6F5F0;
+    --ubii-surface: #FFFFFF;
+    --ubii-inset: #ECEAE2;
+    --ubii-border: #DCD9CE;
+    --ubii-ink: #12181B;
+    --ubii-ink-muted: #535E63;
+    --ubii-accent: #0B5D4B;
+    --ubii-accent-hover: #084739;
+    --ubii-ledger: #102A24;
+    --ubii-ledger-border: #1D4239;
+    --ubii-brass: #B47B14;
+    --ubii-ok: #0D6E52;
+    --ubii-ok-bg: #E5F3EE;
+    --ubii-warn: #8F5400;
+    --ubii-warn-bg: #FCF1DA;
+    --ubii-danger: #B42318;
+    --ubii-danger-bg: #FDECEB;
+
+    --r-sm: 6px;
+    --r-md: 10px;
+    --r-lg: 12px;
+
+    /* Barra inferior movil: 60 px + area segura del dispositivo. */
+    --ubii-tabbar: calc(60px + env(safe-area-inset-bottom, 0px));
+  }
+
+  html {
+    color-scheme: light;
+    -webkit-text-size-adjust: 100%;
+    scrollbar-color: var(--ubii-border) transparent;
+  }
+
   body {
-    background-color: #0B0E14;
-    color: #F8FAFC;
-    font-family: 'Inter', system-ui, -apple-system, sans-serif;
-    -webkit-tap-highlight-color: transparent;
+    background-color: var(--ubii-ground);
+    color: var(--ubii-ink);
+    font-family: 'Public Sans Variable', 'Public Sans', system-ui, -apple-system, sans-serif;
+    font-size: 0.9375rem;
+    line-height: 1.5;
+    -webkit-tap-highlight-color: rgba(11, 93, 75, 0.12);
+    overflow-x: hidden;
+  }
+
+  h1 {
+    font-size: 1.375rem;
+    line-height: 1.25;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+
+  h2 {
+    font-size: 1rem;
+    line-height: 1.35;
+    font-weight: 600;
+    text-wrap: balance;
+  }
+
+  /* Foco visible: un unico anillo institucional para todo control. */
+  :focus-visible {
+    outline: 2px solid var(--ubii-accent);
+    outline-offset: 2px;
+  }
+
+  .ubii-ledger :focus-visible {
+    outline-color: var(--ubii-ground);
+  }
+
+  ::selection {
+    background-color: #CFE5DE;
+    color: var(--ubii-ink);
+  }
+
+  /* Evita el retardo del doble toque sin bloquear el zoom por pellizco. */
+  button,
+  [role='button'],
+  a,
+  label,
+  summary {
+    touch-action: manipulation;
   }
 }
 
-/* Glassmorphism effects */
-.glass-panel {
-  background: rgba(18, 24, 36, 0.75);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+/*
+ * Movimiento funcional: 150 ms, una sola curva. Nada de rebotes ni pulsos.
+ * Con prefers-reduced-motion se anula toda animacion y transicion.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
-.glass-nav {
-  background: rgba(11, 14, 20, 0.85);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+@layer components {
+  /* Superficies */
+  .ubii-card {
+    @apply bg-ubii-surface border border-ubii-border rounded-lg;
+  }
+
+  .ubii-ledger {
+    @apply bg-ubii-ledger text-ubii-ground border border-ubii-ledger-border rounded-lg;
+  }
+
+  .ubii-inset-box {
+    @apply bg-ubii-inset rounded-md;
+  }
+
+  .ubii-skeleton {
+    @apply bg-ubii-inset rounded-sm;
+  }
+
+  /* Botones: misma forma en toda la app, 44 px de alto minimo. */
+  .ubii-btn {
+    @apply inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-md
+      text-body font-semibold transition-colors duration-150 ease-ubii
+      disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .ubii-btn-primary {
+    @apply ubii-btn bg-ubii-accent text-white hover:bg-ubii-accent-hover active:bg-ubii-accent-hover;
+  }
+
+  .ubii-btn-secondary {
+    @apply ubii-btn bg-ubii-surface text-ubii-ink border border-ubii-border hover:bg-ubii-inset active:bg-ubii-inset;
+  }
+
+  .ubii-btn-danger {
+    @apply ubii-btn bg-ubii-surface text-ubii-danger border border-ubii-danger hover:bg-ubii-danger-bg active:bg-ubii-danger-bg;
+  }
+
+  .ubii-btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 min-h-[44px] px-3 rounded-md
+      text-body font-semibold text-ubii-accent transition-colors duration-150 ease-ubii
+      hover:bg-ubii-inset active:bg-ubii-inset disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  /* Boton de solo icono: 44 x 44 con nombre accesible. */
+  .ubii-icon-btn {
+    @apply inline-flex items-center justify-center w-11 h-11 rounded-md text-ubii-ink
+      transition-colors duration-150 ease-ubii hover:bg-ubii-inset active:bg-ubii-inset
+      disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  /* Formularios: 44 px de alto y 16 px de texto (sin zoom automatico en iOS). */
+  .ubii-label {
+    @apply block text-meta font-semibold text-ubii-ink mb-1.5;
+  }
+
+  .ubii-input {
+    @apply w-full h-11 px-3 rounded-sm border border-ubii-border bg-ubii-surface
+      text-input text-ubii-ink placeholder:text-ubii-muted/70
+      focus:border-ubii-accent disabled:bg-ubii-inset disabled:text-ubii-muted;
+  }
+
+  .ubii-help {
+    @apply text-meta text-ubii-muted mt-1;
+  }
+
+  /* Estados */
+  .ubii-badge {
+    @apply inline-flex items-center gap-1 px-2 py-0.5 rounded-sm text-meta font-semibold border;
+  }
+
+  .ubii-badge-ok {
+    @apply ubii-badge bg-ubii-ok-bg text-ubii-ok border-ubii-ok/30;
+  }
+
+  .ubii-badge-warn {
+    @apply ubii-badge bg-ubii-warn-bg text-ubii-warn border-ubii-warn/30;
+  }
+
+  .ubii-badge-danger {
+    @apply ubii-badge bg-ubii-danger-bg text-ubii-danger border-ubii-danger/30;
+  }
+
+  .ubii-badge-neutral {
+    @apply ubii-badge bg-ubii-inset text-ubii-ink border-ubii-border;
+  }
+
+  .ubii-notice {
+    @apply flex items-start gap-2.5 p-3 rounded-md border text-meta;
+  }
+
+  .ubii-notice-ok {
+    @apply ubii-notice bg-ubii-ok-bg text-ubii-ok border-ubii-ok/30;
+  }
+
+  .ubii-notice-warn {
+    @apply ubii-notice bg-ubii-warn-bg text-ubii-warn border-ubii-warn/30;
+  }
+
+  .ubii-notice-danger {
+    @apply ubii-notice bg-ubii-danger-bg text-ubii-danger border-ubii-danger/30;
+  }
+
+  .ubii-notice-info {
+    @apply ubii-notice bg-ubii-inset text-ubii-ink border-ubii-border;
+  }
+
+  /* Overlays: un solo contenedor para los 9 modales y el drawer. */
+  .ubii-backdrop {
+    @apply fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4
+      bg-[rgba(18,24,27,0.45)];
+  }
+
+  .ubii-modal {
+    @apply w-full sm:max-w-md max-h-[92vh] overflow-y-auto overscroll-contain
+      bg-ubii-surface text-ubii-ink border border-ubii-border
+      rounded-t-2xl sm:rounded-lg shadow-overlay animate-slide-up;
+  }
+
+  .ubii-sheet-handle {
+    @apply w-10 h-1 rounded-full bg-ubii-border mx-auto mt-3 sm:hidden;
+  }
+
+  .ubii-modal-header {
+    @apply flex items-start justify-between gap-3 px-5 pt-4 pb-3 border-b border-ubii-border;
+  }
+
+  .ubii-modal-body {
+    @apply px-5 py-4;
+  }
+
+  .ubii-modal-title {
+    @apply text-h2 text-ubii-ink;
+  }
+
+  /* Texto */
+  .ubii-meta {
+    @apply text-meta text-ubii-muted;
+  }
+
+  /* Cifras monetarias, tasas y conteos: siempre cifras tabulares. */
+  .ubii-num {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ubii-code {
+    @apply font-mono text-ubii-ink;
+  }
 }
 
-/* Custom animated gradient for Hero Card */
-.ubii-card-gradient {
-  background: linear-gradient(135deg, #4338CA 0%, #6C5CE7 55%, #8C7AE6 100%);
-  position: relative;
-  overflow: hidden;
-}
-
-.ubii-card-gradient::before {
-  content: '';
-  position: absolute;
-  top: -40%;
-  right: -20%;
-  width: 260px;
-  height: 260px;
-  background: radial-gradient(circle, rgba(0, 242, 254, 0.3) 0%, transparent 70%);
-  border-radius: 50%;
-  pointer-events: none;
-}
-
-.ubii-card-silver {
-  background: linear-gradient(135deg, #334155 0%, #475569 45%, #64748B 100%);
-  position: relative;
-  overflow: hidden;
-}
-
-.ubii-card-gold {
-  background: linear-gradient(135deg, #B45309 0%, #D97706 50%, #F59E0B 100%);
-  position: relative;
-  overflow: hidden;
-}
-
-.ubii-card-platinum {
-  background: linear-gradient(135deg, #0B0F19 0%, #1E2235 50%, #111827 100%);
-  position: relative;
-  overflow: hidden;
-}
-
-/* Safe areas for mobile devices with notches */
+/* Espacio inferior en movil para que la barra de pestanas no tape contenido. */
 .pb-safe {
-  padding-bottom: calc(env(safe-area-inset-bottom, 16px) + 70px);
+  padding-bottom: calc(var(--ubii-tabbar) + 1rem);
 }
 
-/* Hide scrollbars for slick mobile app look */
+@media (min-width: 768px) {
+  .pb-safe {
+    padding-bottom: 0;
+  }
+}
+
+/* Oculta la barra de desplazamiento en tiras de filtros horizontales. */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }

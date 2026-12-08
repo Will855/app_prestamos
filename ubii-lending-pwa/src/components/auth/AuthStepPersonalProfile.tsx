@@ -1,5 +1,5 @@
 import React from 'react';
-import { Lock, Eye, EyeOff, Loader2, Zap, ArrowLeft } from 'lucide-react';
+import { Eye, EyeOff, Loader2, ArrowLeft } from 'lucide-react';
 
 interface AuthStepPersonalProfileProps {
   firstName: string;
@@ -49,58 +49,74 @@ export function AuthStepPersonalProfile({
   onSubmit,
 }: AuthStepPersonalProfileProps) {
   return (
-    <form onSubmit={onSubmit} className="space-y-4 animate-fade-in">
+    <form onSubmit={onSubmit} className="space-y-4">
       <div>
-        <h2 className="text-xl font-bold text-white mb-1">Perfil y Seguridad</h2>
-        <p className="text-xs text-gray-400">Completa tus datos personales y crea tu contraseña segura.</p>
+        <h2 className="text-h2 text-ubii-ink">Perfil y contraseña</h2>
+        <p className="text-meta text-ubii-muted mt-0.5">Completa tus datos y crea tu contraseña.</p>
       </div>
 
-      {/* Names */}
       <div className="grid grid-cols-2 gap-2">
         <div>
-          <label className="block text-xs font-semibold text-gray-300 mb-1.5">Nombres</label>
+          <label htmlFor="register-first-name" className="ubii-label">
+            Nombres
+          </label>
           <input
+            id="register-first-name"
+            name="given-name"
             type="text"
+            autoComplete="given-name"
             value={firstName}
             onChange={(e) => onChangeFirstName(e.target.value)}
-            placeholder="Ej. Carlos"
+            placeholder="Carlos"
             required
-            className="w-full bg-[#1A2234] border border-white/10 rounded-xl px-3.5 py-3 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#7B2CBF]"
+            className="ubii-input"
           />
         </div>
         <div>
-          <label className="block text-xs font-semibold text-gray-300 mb-1.5">Apellidos</label>
+          <label htmlFor="register-last-name" className="ubii-label">
+            Apellidos
+          </label>
           <input
+            id="register-last-name"
+            name="family-name"
             type="text"
+            autoComplete="family-name"
             value={lastName}
             onChange={(e) => onChangeLastName(e.target.value)}
-            placeholder="Ej. Mendoza"
+            placeholder="Mendoza"
             required
-            className="w-full bg-[#1A2234] border border-white/10 rounded-xl px-3.5 py-3 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#7B2CBF]"
+            className="ubii-input"
           />
         </div>
       </div>
 
-      {/* Birth Date */}
       <div>
-        <label className="block text-xs font-semibold text-gray-300 mb-1.5">Fecha de Nacimiento</label>
+        <label htmlFor="register-birth-date" className="ubii-label">
+          Fecha de nacimiento
+        </label>
         <input
+          id="register-birth-date"
+          name="bday"
           type="date"
+          autoComplete="bday"
           value={birthDate}
           onChange={(e) => onChangeBirthDate(e.target.value)}
           required
-          className="w-full bg-[#1A2234] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-[#7B2CBF]"
+          className="ubii-input"
         />
       </div>
 
-      {/* Occupation and Income */}
       <div className="grid grid-cols-2 gap-2">
         <div>
-          <label className="block text-xs font-semibold text-gray-300 mb-1.5">Ocupación</label>
+          <label htmlFor="register-occupation" className="ubii-label">
+            Ocupación
+          </label>
           <select
+            id="register-occupation"
+            name="occupation"
             value={occupation}
             onChange={(e) => onChangeOccupation(e.target.value)}
-            className="w-full bg-[#1A2234] border border-white/10 rounded-xl px-2.5 py-3 text-xs text-white font-medium focus:outline-none focus:border-[#7B2CBF]"
+            className="ubii-input"
           >
             <option value="Comerciante">Comerciante</option>
             <option value="Empleado Privado">Empleado Privado</option>
@@ -110,104 +126,98 @@ export function AuthStepPersonalProfile({
           </select>
         </div>
         <div>
-          <label className="block text-xs font-semibold text-gray-300 mb-1.5">Ingreso Estimado</label>
-          <div className="relative">
-            <input
-              type="number"
-              value={monthlyIncome}
-              onChange={(e) => onChangeMonthlyIncome(Number(e.target.value))}
-              className="w-full bg-[#1A2234] border border-white/10 rounded-xl px-3 py-3 text-xs text-white font-bold focus:outline-none focus:border-[#7B2CBF]"
-            />
-            <span className="absolute right-3 top-3 text-xs text-gray-400">USD</span>
-          </div>
+          <label htmlFor="register-income" className="ubii-label">
+            Ingreso estimado (USD)
+          </label>
+          <input
+            id="register-income"
+            name="monthly-income"
+            type="number"
+            inputMode="numeric"
+            autoComplete="off"
+            min={0}
+            value={monthlyIncome}
+            onChange={(e) => onChangeMonthlyIncome(Number(e.target.value))}
+            className="ubii-input ubii-num"
+          />
         </div>
       </div>
 
-      {/* Password */}
       <div>
-        <label className="block text-xs font-semibold text-gray-300 mb-1.5">
-          Contraseña (mínimo 6 caracteres)
+        <label htmlFor="register-password" className="ubii-label">
+          Contraseña (mínimo 8 caracteres)
         </label>
         <div className="relative">
-          <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400">
-            <Lock className="w-4 h-4" />
-          </div>
           <input
+            id="register-password"
+            name="new-password"
             type={showPassword ? 'text' : 'password'}
+            autoComplete="new-password"
             value={password}
             onChange={(e) => onChangePassword(e.target.value)}
-            placeholder="Contraseña segura"
+            placeholder="Mínimo 8 caracteres"
             required
-            className="w-full bg-[#1A2234] border border-white/10 rounded-xl pl-10 pr-11 py-3 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#7B2CBF]"
+            className="ubii-input pr-12"
           />
           <button
             type="button"
             onClick={onToggleShowPassword}
-            className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-gray-400 hover:text-white"
+            className="absolute inset-y-0 right-0 w-11 inline-flex items-center justify-center text-ubii-muted hover:text-ubii-ink rounded-sm"
+            aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+            aria-pressed={showPassword}
           >
-            {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            {showPassword ? (
+              <EyeOff className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
+            ) : (
+              <Eye className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
+            )}
           </button>
         </div>
       </div>
 
-      {/* Confirm Password */}
       <div>
-        <label className="block text-xs font-semibold text-gray-300 mb-1.5">Confirmar Contraseña</label>
-        <div className="relative">
-          <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400">
-            <Lock className="w-4 h-4" />
-          </div>
-          <input
-            type={showPassword ? 'text' : 'password'}
-            value={confirmPassword}
-            onChange={(e) => onChangeConfirmPassword(e.target.value)}
-            placeholder="Repite la contraseña"
-            required
-            className="w-full bg-[#1A2234] border border-white/10 rounded-xl pl-10 pr-4 py-3 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#7B2CBF]"
-          />
-        </div>
+        <label htmlFor="register-confirm-password" className="ubii-label">
+          Confirmar contraseña
+        </label>
+        <input
+          id="register-confirm-password"
+          name="confirm-password"
+          type={showPassword ? 'text' : 'password'}
+          autoComplete="new-password"
+          value={confirmPassword}
+          onChange={(e) => onChangeConfirmPassword(e.target.value)}
+          placeholder="Repite la contraseña"
+          required
+          className="ubii-input"
+        />
       </div>
 
-      {/* Terms checkbox */}
-      <div className="pt-1">
-        <label className="flex items-start gap-2.5 text-xs text-gray-400 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={termsAccepted}
-            onChange={(e) => onChangeTermsAccepted(e.target.checked)}
-            className="mt-0.5 rounded border-gray-700 text-[#7B2CBF] focus:ring-[#7B2CBF] bg-[#1A2234]"
-          />
-          <span>
-            Acepto los términos de servicio, políticas de crédito gamificado y custodia segura de Ubii Crédito.
-          </span>
+      <div className="flex items-start gap-2.5">
+        <input
+          id="register-terms"
+          type="checkbox"
+          checked={termsAccepted}
+          onChange={(e) => onChangeTermsAccepted(e.target.checked)}
+          className="mt-1 w-5 h-5 rounded-sm border-ubii-border text-ubii-accent focus:ring-ubii-accent accent-ubii-accent"
+        />
+        <label htmlFor="register-terms" className="text-meta text-ubii-muted cursor-pointer">
+          Acepto los términos de servicio y la política de crédito de Ubii.
         </label>
       </div>
 
-      <div className="flex gap-3 pt-2">
-        <button
-          type="button"
-          onClick={onBack}
-          disabled={isLoading}
-          className="flex-1 py-3.5 bg-gray-800 text-gray-300 font-bold rounded-2xl flex items-center justify-center gap-1 active:scale-95 transition-all"
-        >
-          <ArrowLeft className="w-4 h-4" />
+      <div className="flex gap-2">
+        <button type="button" onClick={onBack} disabled={isLoading} className="ubii-btn-secondary flex-1">
+          <ArrowLeft className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
           <span>Atrás</span>
         </button>
-        <button
-          type="submit"
-          disabled={isLoading}
-          className="flex-2 py-3.5 bg-gradient-to-r from-[#7B2CBF] to-[#00F0FF] text-white font-bold rounded-2xl shadow-lg shadow-[#7B2CBF]/30 flex items-center justify-center gap-2 active:scale-95 transition-all disabled:opacity-50"
-        >
+        <button type="submit" disabled={isLoading} className="ubii-btn-primary flex-[2]">
           {isLoading ? (
             <>
-              <Loader2 className="w-5 h-5 animate-spin" />
-              <span>Enviando a revisión...</span>
+              <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+              <span>Enviando a revisión…</span>
             </>
           ) : (
-            <>
-              <span>Enviar a Verificación</span>
-              <Zap className="w-4 h-4 fill-white" />
-            </>
+            <span>Enviar a verificación</span>
           )}
         </button>
       </div>

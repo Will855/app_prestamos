@@ -1,5 +1,4 @@
 import React, { useState, useEffect } from 'react';
-import { BottomNav, NavTab } from './components/BottomNav';
 import { AuthScreen } from './components/AuthScreen';
 import { KycPendingScreen } from './components/KycPendingScreen';
 import { HomeView, LoansView, HistoryView, ProfileView, AppModals } from './views';
@@ -10,12 +9,20 @@ import { AdminBackofficeModal } from './components/AdminBackofficeModal';
 import { useUbiiAuth, useUbiiLoans, useUbiiTransfers, useUbiiAppData } from './hooks';
 import { staffService, type StaffIdentity, type StaffLoan } from './services/staffService';
 import { StaffPermission, STAFF_ROLE_LABELS } from './services/permissions';
+import { AppSidebar, AppTabBar, type NavItem, type NavTab } from './components/navigation/AppNav';
+import { UbiiMark } from './components/ui/Logo';
+import { formatUSD } from './utils/format';
 import {
-  Zap,
-  Banknote as BanknoteIcon,
-  AlertTriangle as AlertIcon,
-  LogOut as LogOutIcon,
-  ShieldCheck as ShieldIcon,
+  Home,
+  Landmark,
+  History,
+  User,
+  Briefcase,
+  Banknote,
+  AlertTriangle,
+  ShieldCheck,
+  X,
+  CheckCircle2,
 } from 'lucide-react';
 
 type StaffTab = 'staffHome' | 'portfolio' | 'borrowers' | 'delinquency' | 'audit';
@@ -109,11 +116,13 @@ export function App() {
 
   if (auth.isInitializing) {
     return (
-      <div className="min-h-screen bg-[#0B0E14] text-white flex flex-col items-center justify-center">
-        <div className="w-16 h-16 rounded-3xl bg-gradient-to-tr from-[#7B2CBF] to-[#00F0FF] flex items-center justify-center animate-pulse shadow-2xl shadow-[#7B2CBF]/40 mb-4">
-          <Zap className="w-8 h-8 text-white fill-white" />
-        </div>
-        <p className="text-sm font-bold tracking-widest uppercase text-gray-400">Cargando Ubii...</p>
+      <div
+        className="min-h-screen bg-ubii-ground text-ubii-ink flex flex-col items-center justify-center gap-3"
+        role="status"
+        aria-live="polite"
+      >
+        <UbiiMark className="w-10 h-10 text-ubii-accent" />
+        <p className="text-body font-semibold">Cargando Ubii…</p>
       </div>
     );
   }
@@ -121,6 +130,10 @@ export function App() {
   if (!auth.isAuthenticated) {
     return <AuthScreen onSuccess={auth.handleAuthSuccess} onExploreDemo={auth.handleExploreDemo} />;
   }
+
+  const toast = (
+    <ToastNotice message={appData.notificationMsg} onDismiss={() => appData.setNotificationMsg(null)} />
+  );
 
   // --- Contexto de prestamista -------------------------------------------
   if (staffMode) {
@@ -135,15 +148,55 @@ export function App() {
       staffPermissions.includes(StaffPermission.STAFF_MANAGE) ||
       staffPermissions.includes(StaffPermission.GAMIFICATION_MANAGE);
 
-    return (
-      <div className="min-h-screen bg-ubii-bg text-slate-100 max-w-md mx-auto relative pb-safe">
-        {appData.notificationMsg && (
-          <div className="fixed top-3 left-4 right-4 z-50 p-3.5 rounded-2xl bg-gradient-to-r from-ubii-purple to-ubii-cyan text-black font-bold text-xs shadow-2xl flex items-center justify-between animate-bounce">
-            <span>{appData.notificationMsg}</span>
-            <button onClick={() => appData.setNotificationMsg(null)} className="p-1">✕</button>
-          </div>
-        )}
+    const openBackoffice = () => appData.setIsAdminBackofficeOpen(true);
 
+    // Quien no opera cartera (por ejemplo, el oficial de KYC) no ve las
+    // pestañas de prestamos: solo la mesa de control.
+    const navItems: NavItem[] = [
+      ...(canOperatePortfolio
+        ? [
+            {
+              id: 'staffHome',
+              label: 'Cartera',
+              icon: Briefcase,
+              active: staffTab === 'staffHome',
+              onClick: () => setStaffTab('staffHome'),
+            },
+            {
+              id: 'portfolio',
+              label: 'Cobrar',
+              icon: Banknote,
+              active: staffTab === 'portfolio',
+              onClick: () => setStaffTab('portfolio'),
+            },
+            {
+              id: 'delinquency',
+              label: 'Mora',
+              icon: AlertTriangle,
+              active: staffTab === 'delinquency',
+              onClick: () => setStaffTab('delinquency'),
+            },
+          ]
+        : []),
+      ...(canOpenBackoffice
+        ? [
+            {
+              id: 'backoffice',
+              label: 'Mesa',
+              icon: ShieldCheck,
+              active: appData.isAdminBackofficeOpen,
+              onClick: openBackoffice,
+            },
+          ]
+        : []),
+    ];
+
+    return (
+      <AppShell
+        sidebar={<AppSidebar items={navItems} bcvRate={appData.bcvRate} onLogout={auth.handleLogout} />}
+        tabBar={<AppTabBar items={navItems} onLogout={auth.handleLogout} />}
+        toast={toast}
+      >
         {canOperatePortfolio && (staffTab === 'staffHome' || staffTab === 'portfolio') && (
           <StaffPortfolioView
             onToast={appData.showToast}
@@ -170,18 +223,9 @@ export function App() {
             fullName={staffIdentity?.fullName || ''}
             role={staffIdentity?.role || ''}
             canOpenBackoffice={canOpenBackoffice}
-            onOpenBackoffice={() => appData.setIsAdminBackofficeOpen(true)}
+            onOpenBackoffice={openBackoffice}
           />
         )}
-
-        <StaffBottomNav
-          currentTab={staffTab}
-          canOperatePortfolio={canOperatePortfolio}
-          canOpenBackoffice={canOpenBackoffice}
-          onOpenBackoffice={() => appData.setIsAdminBackofficeOpen(true)}
-          onChangeTab={setStaffTab}
-          onLogout={auth.handleLogout}
-        />
 
         <StaffCollectionModal
           isOpen={!!collectionLoan}
@@ -201,7 +245,7 @@ export function App() {
           reviewerName={staffIdentity?.fullName || auth.user.name}
           permissions={staffPermissions}
         />
-      </div>
+      </AppShell>
     );
   }
 
@@ -212,7 +256,9 @@ export function App() {
         user={auth.user}
         onKycApproved={() => {
           auth.setUser((prev) => ({ ...prev, kycStatus: 'approved' }));
-          appData.showToast('🎉 ¡Identidad aprobada por la mesa de control! Tu línea Semilla ($50 USD) está activa.');
+          appData.showToast(
+            `Identidad aprobada por la mesa de control. Tu línea Semilla (${formatUSD(50)}) está activa.`
+          );
         }}
         onResubmitKyc={() => {
           if (auth.user.authUserId) auth.loadSupabaseUserData(auth.user.authUserId);
@@ -222,15 +268,19 @@ export function App() {
     );
   }
 
-  return (
-    <div className="min-h-screen bg-ubii-bg text-slate-100 max-w-md mx-auto relative pb-safe">
-      {appData.notificationMsg && (
-        <div className="fixed top-3 left-4 right-4 z-50 p-3.5 rounded-2xl bg-gradient-to-r from-ubii-purple to-ubii-cyan text-black font-bold text-xs shadow-2xl flex items-center justify-between animate-bounce">
-          <span>{appData.notificationMsg}</span>
-          <button onClick={() => appData.setNotificationMsg(null)} className="p-1">✕</button>
-        </div>
-      )}
+  const navItems: NavItem[] = [
+    { id: 'home', label: 'Inicio', icon: Home, active: currentTab === 'home', onClick: () => setCurrentTab('home') },
+    { id: 'loans', label: 'Créditos', icon: Landmark, active: currentTab === 'loans', onClick: () => setCurrentTab('loans') },
+    { id: 'history', label: 'Actividad', icon: History, active: currentTab === 'history', onClick: () => setCurrentTab('history') },
+    { id: 'profile', label: 'Perfil', icon: User, active: currentTab === 'profile', onClick: () => setCurrentTab('profile') },
+  ];
 
+  return (
+    <AppShell
+      sidebar={<AppSidebar items={navItems} bcvRate={appData.bcvRate} onLogout={auth.handleLogout} />}
+      tabBar={<AppTabBar items={navItems} />}
+      toast={toast}
+    >
       {currentTab === 'home' && (
         <HomeView
           user={auth.user}
@@ -263,14 +313,70 @@ export function App() {
         />
       )}
 
-      <BottomNav currentTab={currentTab} onChangeTab={setCurrentTab} />
+      <AppModals user={auth.user} loans={loans} transfers={transfers} appData={appData} />
+    </AppShell>
+  );
+}
 
-      <AppModals
-        user={auth.user}
-        loans={loans}
-        transfers={transfers}
-        appData={appData}
-      />
+/**
+ * Shell de la aplicacion: barra lateral fija en escritorio, barra inferior de
+ * borde a borde en movil y un unico `<main>` al que salta el enlace de salto.
+ */
+function AppShell({
+  sidebar,
+  tabBar,
+  toast,
+  children,
+}: {
+  sidebar: React.ReactNode;
+  tabBar: React.ReactNode;
+  toast: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="min-h-screen bg-ubii-ground text-ubii-ink">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-4 focus:py-2.5 focus:rounded-md focus:bg-ubii-surface focus:border focus:border-ubii-border focus:text-ubii-accent focus:font-semibold"
+      >
+        Saltar al contenido
+      </a>
+      {sidebar}
+      {toast}
+      <div className="md:pl-[232px]">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="mx-auto w-full max-w-[480px] md:max-w-4xl md:px-6 pb-safe md:pb-10"
+        >
+          {children}
+        </main>
+      </div>
+      {tabBar}
+    </div>
+  );
+}
+
+/**
+ * Aviso superior accesible: region viva cortés, sin rebote y sin emoji.
+ * El contenedor existe siempre para que los lectores anuncien el cambio.
+ */
+function ToastNotice({ message, onDismiss }: { message: string | null; onDismiss: () => void }) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="fixed top-3 left-3 right-3 md:left-[248px] md:right-auto md:w-[420px] z-50 pointer-events-none"
+    >
+      {message && (
+        <div className="pointer-events-auto flex items-start gap-2.5 p-3 rounded-md bg-ubii-surface border border-ubii-border shadow-overlay">
+          <CheckCircle2 className="w-5 h-5 text-ubii-ok shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden="true" />
+          <p className="flex-1 text-body text-ubii-ink">{message}</p>
+          <button type="button" onClick={onDismiss} className="ubii-icon-btn -m-2 shrink-0" aria-label="Cerrar aviso">
+            <X className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -292,99 +398,22 @@ function StaffDeskHome({
   onOpenBackoffice?: () => void;
 }) {
   return (
-    <div className="px-5 pt-10 pb-32">
-      <div className="rounded-3xl bg-white/5 border border-white/10 p-6">
-        <p className="text-[10px] font-bold uppercase tracking-[0.25em] text-ubii-cyan">
-          Mesa de control
+    <section className="px-4 py-6 md:px-0 md:py-10">
+      <div className="ubii-card p-6 max-w-xl">
+        <h1 className="text-h1 text-ubii-ink">{fullName || 'Personal'}</h1>
+        <p className="mt-1 text-body text-ubii-muted">{STAFF_ROLE_LABELS[role] || role}</p>
+        <p className="mt-4 text-body text-ubii-ink">
+          Tu puesto de trabajo es la mesa de control: verificación de identidad, conciliación de pagos y
+          permisos del equipo.
         </p>
-        <h1 className="mt-2 text-2xl font-black text-white">{fullName || 'Personal'}</h1>
-        <p className="mt-1 text-sm text-slate-400">{STAFF_ROLE_LABELS[role] || role}</p>
         {canOpenBackoffice && onOpenBackoffice && (
-          <button
-            onClick={onOpenBackoffice}
-            className="mt-6 w-full py-3 rounded-2xl bg-gradient-to-r from-ubii-purple to-ubii-cyan text-black font-bold text-sm active:scale-95 transition"
-          >
-            Abrir mesa de control
+          <button type="button" onClick={onOpenBackoffice} className="ubii-btn-primary mt-6 w-full sm:w-auto">
+            <ShieldCheck className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
+            <span>Abrir mesa de control</span>
           </button>
         )}
       </div>
-    </div>
-  );
-}
-
-/**
- * Barra de navegacion del contexto de prestamista.
- */
-function StaffBottomNav({
-  currentTab,
-  canOperatePortfolio,
-  canOpenBackoffice,
-  onOpenBackoffice,
-  onChangeTab,
-  onLogout,
-}: {
-  currentTab: StaffTab;
-  canOperatePortfolio?: boolean;
-  canOpenBackoffice?: boolean;
-  onOpenBackoffice?: () => void;
-  onChangeTab: (tab: StaffTab) => void;
-  onLogout: () => void;
-}) {
-  // Quien no opera cartera (por ejemplo, el oficial de KYC) no ve las
-  // pestañas de prestamos: solo la mesa de control.
-  const tabs = canOperatePortfolio
-    ? [
-        { id: 'staffHome' as StaffTab, label: 'Cartera', icon: Zap },
-        { id: 'portfolio' as StaffTab, label: 'Cobrar', icon: BanknoteIcon },
-        { id: 'delinquency' as StaffTab, label: 'Mora', icon: AlertIcon },
-      ]
-    : [];
-
-  return (
-    <nav className="fixed bottom-0 left-0 right-0 z-40 max-w-md mx-auto">
-      <div className="mx-4 mb-3 rounded-3xl glass-nav p-2 border border-white/10 shadow-2xl flex items-center justify-around">
-        {tabs.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = currentTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => onChangeTab(tab.id)}
-              className={`flex-1 py-1.5 flex flex-col items-center justify-center rounded-2xl transition-all relative ${
-                isActive ? 'text-ubii-cyan' : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <div className="relative">
-                <Icon className={`w-5 h-5 transition-transform ${isActive ? 'scale-110' : ''}`} />
-                {isActive && (
-                  <span className="w-1.5 h-1.5 bg-ubii-cyan rounded-full absolute -bottom-2 left-1/2 -translate-x-1/2 shadow-ubii-cyan" />
-                )}
-              </div>
-              <span className={`text-[10px] font-semibold mt-2 ${isActive ? 'text-white' : ''}`}>
-                {tab.label}
-              </span>
-            </button>
-          );
-        })}
-        {canOpenBackoffice && onOpenBackoffice && (
-          <button
-            onClick={onOpenBackoffice}
-            className="flex-1 py-1.5 flex flex-col items-center justify-center rounded-2xl text-slate-400 hover:text-ubii-cyan transition"
-            title="Mesa de Control (KYC y Pagos)"
-          >
-            <ShieldIcon className="w-5 h-5" />
-            <span className="text-[10px] font-semibold mt-2">Mesa</span>
-          </button>
-        )}
-        <button
-          onClick={onLogout}
-          className="flex-1 py-1.5 flex flex-col items-center justify-center rounded-2xl text-slate-400 hover:text-rose-400 transition"
-        >
-          <LogOutIcon className="w-5 h-5" />
-          <span className="text-[10px] font-semibold mt-2">Salir</span>
-        </button>
-      </div>
-    </nav>
+    </section>
   );
 }
 

@@ -2,6 +2,7 @@ import { useState, useCallback } from 'react';
 import { ActiveLoan, UserCreditProfile, Transaction } from '../types';
 import { authService } from '../services/authService';
 import { apiService } from '../services/apiService';
+import { formatUSD } from '../utils/format';
 
 interface UseUbiiLoansProps {
   user: UserCreditProfile;
@@ -28,9 +29,8 @@ export function useUbiiLoans({
 
   const handleApplyLoan = useCallback(async (amount: number, termWeeks: number, bankAccountId?: string) => {
     if (!user.id) {
-      const err = new Error('No se detectó una sesión de usuario válida.');
-      alert(err.message);
-      throw err;
+      // El simulador muestra el error en linea: no se interrumpe con window.alert.
+      throw new Error('No se detectó una sesión de usuario válida.');
     }
 
     try {
@@ -46,10 +46,9 @@ export function useUbiiLoans({
       }
       setIsSimulatorOpen(false);
       onToast?.(
-        `🎉 ¡Desembolso de $${amount.toFixed(2)} liquidado con éxito a tu cuenta bancaria! (Ref: ${result?.disbursementRef || 'TRANSF-OK'})`
+        `Desembolso de ${formatUSD(amount)} liquidado a tu cuenta bancaria (Ref: ${result?.disbursementRef || 'TRANSF-OK'}).`
       );
     } catch (err: any) {
-      alert(err.message || 'Error al procesar la solicitud de crédito.');
       throw err;
     }
   }, [user.id, user.authUserId, reloadUserData, onToast]);
@@ -111,7 +110,7 @@ export function useUbiiLoans({
     }
 
     setIsPaymentOpen(false);
-    onToast?.(`✅ Pago reportado (Ref: ${reference}). En verificación por el equipo de conciliación bancaria.`);
+    onToast?.(`Pago reportado (Ref: ${reference}). En verificación por el equipo de conciliación bancaria.`);
 
     // If result indicated immediate approval/level-up
     if (result && result.levelUp) {

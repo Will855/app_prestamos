@@ -11,9 +11,9 @@ import { UserCreditProfile, Mission } from '../types';
 import { useUbiiLoans, useUbiiTransfers, useUbiiAppData } from '../hooks';
 
 const DEFAULT_MISSIONS: Mission[] = [
-  { id: 'm1', title: 'Puntualidad de Acero', description: 'Paga tu cuota antes de la fecha límite', points: 25, completed: false, tag: 'Semanal' },
-  { id: 'm2', title: 'Identidad Verificada', description: 'Validación de cédula y datos oficiales', points: 50, completed: true, tag: 'Perfil' },
-  { id: 'm3', title: 'Racha de 3 Préstamos', description: 'Liquida 3 cuotas puntuales para llegar a Plata', points: 100, completed: false, tag: 'Especial' },
+  { id: 'm1', title: 'Pago antes del vencimiento', description: 'Paga tu cuota antes de la fecha límite', points: 25, completed: false, tag: 'Semanal' },
+  { id: 'm2', title: 'Identidad verificada', description: 'Validación de cédula y datos oficiales', points: 50, completed: true, tag: 'Perfil' },
+  { id: 'm3', title: 'Racha de 3 créditos', description: 'Liquida 3 cuotas puntuales para llegar a Plata', points: 100, completed: false, tag: 'Especial' },
 ];
 
 interface AppModalsProps {

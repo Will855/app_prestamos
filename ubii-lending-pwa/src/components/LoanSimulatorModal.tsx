@@ -1,5 +1,15 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { X, Zap, ShieldCheck, Check, Sparkles, AlertCircle, Building2, Plus, Smartphone } from 'lucide-react';
+import {
+  ShieldCheck,
+  AlertCircle,
+  Building2,
+  Plus,
+  Smartphone,
+  Calculator,
+  Loader2,
+} from 'lucide-react';
+import { ModalShell } from './ui/ModalShell';
+import { formatUSD } from '../utils/format';
 import { UserCreditProfile, BankAccount } from '../types';
 import { apiService, type LoanQuote } from '../services/apiService';
 import { BankAccountModal } from './BankAccountModal';
@@ -126,230 +136,223 @@ export const LoanSimulatorModal: React.FC<LoanSimulatorModalProps> = ({
 
   if (!isOpen) return null;
 
+  const ratePercent = `${(interestRate * 100).toLocaleString('es-VE', {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  })}%`;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
-      <div className="w-full sm:max-w-md bg-ubii-card border border-ubii-border rounded-t-[32px] sm:rounded-3xl p-6 text-white shadow-2xl relative max-h-[92vh] overflow-y-auto no-scrollbar animate-slide-up">
-        {/* Handle for bottom sheet on mobile */}
-        <div className="w-12 h-1.5 rounded-full bg-slate-700 mx-auto mb-4 sm:hidden" />
-
-        <div className="flex items-center justify-between mb-5">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-ubii-purple/20 flex items-center justify-center text-ubii-purpleLight">
-              <Zap className="w-4 h-4 fill-ubii-purple" />
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-white">Simulador de Crédito</h2>
-              <span className="text-xs text-slate-400">Cupo disponible: ${user.availableLimit.toFixed(2)}</span>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center text-slate-400 hover:text-white transition"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Selected Amount Display */}
-        <div className="p-5 rounded-2xl bg-ubii-cardElevated border border-white/5 text-center mb-5">
-          <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider block mb-1">
+    <ModalShell
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Simulador de crédito"
+      subtitle={
+        <>
+          Cupo disponible: <span className="ubii-num font-semibold text-ubii-ink">{formatUSD(user.availableLimit)}</span>
+        </>
+      }
+      icon={<Calculator className="w-5 h-5" strokeWidth={1.75} />}
+    >
+      <div className="space-y-5">
+        {/* Monto */}
+        <div className="ubii-inset-box p-4">
+          <label htmlFor="loan-amount" className="block text-meta font-semibold text-ubii-ink">
             ¿Cuánto dinero necesitas?
-          </span>
-          <div className="flex items-baseline justify-center gap-1">
-            <span className="text-2xl font-bold text-ubii-cyan">$</span>
-            <span className="text-4xl font-extrabold text-white tracking-tight">{selectedAmount}</span>
-            <span className="text-xs font-semibold text-slate-400">USD</span>
-          </div>
-
-          {/* Slider */}
-          <div className="mt-5 px-2">
-            <input
-              type="range"
-              min={minAmount}
-              max={maxAmount}
-              step={10}
-              value={selectedAmount}
-              onChange={(e) => setSelectedAmount(Number(e.target.value))}
-              className="w-full h-2 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-ubii-cyan focus:outline-none"
-            />
-            <div className="flex justify-between text-[11px] font-semibold text-slate-400 mt-2">
-              <span>Min: ${minAmount}</span>
-              <span className="text-ubii-cyan">Tope de tu Nivel: ${maxAmount}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Term Selector */}
-        <div className="mb-5">
-          <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-2">
-            Plazo de Devolución
           </label>
-          <div className="grid grid-cols-3 gap-2">
-            {[2, 4, 8].map((weeks) => (
-              <button
-                key={weeks}
-                type="button"
-                onClick={() => setTermWeeks(weeks)}
-                className={`py-2.5 px-2 rounded-2xl border text-center transition-all ${
-                  termWeeks === weeks
-                    ? 'bg-ubii-purple/20 border-ubii-purple text-white font-bold shadow-ubii-purple'
-                    : 'bg-ubii-cardElevated border-white/5 text-slate-400 font-medium hover:border-slate-600'
-                }`}
-              >
-                <span className="text-xs block">{weeks} Semanas</span>
-                <span className="text-[10px] text-ubii-cyan block mt-0.5">
-                  {weeks === 4 ? 'Recomendado' : `${weeks / 2} quincenas`}
-                </span>
-              </button>
-            ))}
+          <p className="mt-1 text-figure ubii-num text-ubii-ink">
+            {formatUSD(selectedAmount)} <span className="text-meta font-semibold text-ubii-muted">USD</span>
+          </p>
+
+          <input
+            id="loan-amount"
+            type="range"
+            min={minAmount}
+            max={maxAmount}
+            step={10}
+            value={selectedAmount}
+            onChange={(e) => setSelectedAmount(Number(e.target.value))}
+            aria-valuetext={`${formatUSD(selectedAmount)} USD`}
+            className="mt-3 w-full h-2 rounded-full appearance-none bg-ubii-border accent-ubii-accent cursor-pointer"
+          />
+          <div className="mt-2 flex justify-between text-meta text-ubii-muted ubii-num">
+            <span>Mínimo {formatUSD(minAmount)}</span>
+            <span>Tope de tu nivel {formatUSD(maxAmount)}</span>
           </div>
         </div>
 
-        {/* REAL BANK ACCOUNT DESTINATION SECTION */}
-        <div className="mb-5">
-          <div className="flex items-center justify-between mb-2">
-            <label className="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
-              <Building2 className="w-3.5 h-3.5 text-ubii-cyan" />
-              <span>Cuenta de Destino (Desembolso)</span>
-            </label>
+        {/* Plazo */}
+        <div>
+          <span id="loan-term-label" className="ubii-label">
+            Plazo de devolución
+          </span>
+          <div role="group" aria-labelledby="loan-term-label" className="grid grid-cols-3 gap-2">
+            {[2, 4, 8].map((weeks) => {
+              const selected = termWeeks === weeks;
+              return (
+                <button
+                  key={weeks}
+                  type="button"
+                  onClick={() => setTermWeeks(weeks)}
+                  aria-pressed={selected}
+                  className={`min-h-[52px] px-2 py-2 rounded-md border text-center transition-colors duration-150 ease-ubii ${
+                    selected
+                      ? 'bg-ubii-inset border-ubii-accent text-ubii-accent'
+                      : 'bg-ubii-surface border-ubii-border text-ubii-ink hover:bg-ubii-inset/60'
+                  }`}
+                >
+                  <span className="block text-body font-semibold">{weeks} semanas</span>
+                  <span className="block text-meta text-ubii-muted">
+                    {weeks === 4 ? 'Recomendado' : `${weeks / 2} quincenas`}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Cuenta de destino */}
+        <div>
+          <div className="flex items-center justify-between gap-3 mb-1.5">
+            <span className="text-meta font-semibold text-ubii-ink">Cuenta de destino</span>
             {bankAccounts.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setIsAddBankOpen(true)}
-                className="text-[11px] text-ubii-cyan hover:underline font-bold flex items-center gap-0.5"
-              >
-                <Plus className="w-3 h-3" /> Otra cuenta
+              <button type="button" onClick={() => setIsAddBankOpen(true)} className="ubii-btn-ghost -mr-3 min-h-0 py-1">
+                <Plus className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                <span>Otra cuenta</span>
               </button>
             )}
           </div>
 
           {isLoadingBanks ? (
-            <div className="p-4 rounded-2xl bg-slate-900/60 border border-white/5 text-center text-xs text-slate-400 animate-pulse">
-              Cargando cuentas bancarias registradas...
+            <div className="space-y-2" aria-live="polite">
+              <span className="sr-only">Cargando cuentas bancarias registradas…</span>
+              <div className="ubii-skeleton h-16" />
             </div>
           ) : bankAccounts.length === 0 ? (
-            /* Warning banner when user has not registered their bank */
-            <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-300 space-y-2.5">
-              <div className="flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                <div className="text-xs">
-                  <span className="font-bold block">No tienes una cuenta bancaria registrada</span>
-                  <span className="text-[11px] text-amber-200/80 leading-snug block mt-0.5">
-                    Por regulación bancaria SUDEBAN, para liquidar tu crédito debes registrar una cuenta bancaria o Pago Móvil a tu nombre ({user.ci}).
-                  </span>
+            <div className="ubii-notice-warn flex-col">
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden="true" />
+                <div>
+                  <p className="text-body font-semibold">No tienes una cuenta bancaria registrada</p>
+                  <p className="text-meta mt-0.5">
+                    Para liquidar tu crédito debes registrar una cuenta bancaria o Pago Móvil a tu nombre ({user.ci}).
+                  </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsAddBankOpen(true)}
-                className="w-full py-2.5 px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-xs font-bold transition flex items-center justify-center gap-1.5"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Registrar Cuenta Bancaria o Pago Móvil Ahora</span>
+              <button type="button" onClick={() => setIsAddBankOpen(true)} className="ubii-btn-secondary w-full">
+                <Plus className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
+                <span>Registrar cuenta o Pago Móvil</span>
               </button>
             </div>
           ) : (
-            /* Card showing selected bank destination */
             <div className="space-y-2">
-              <div className="p-3.5 rounded-2xl bg-gradient-to-r from-ubii-cardElevated to-slate-900 border border-ubii-cyan/30 text-xs flex items-center justify-between shadow-sm">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-ubii-cyan/10 flex items-center justify-center text-ubii-cyan border border-ubii-cyan/20">
-                    {selectedAccount?.accountType === 'pago_movil' ? (
-                      <Smartphone className="w-4 h-4" />
-                    ) : (
-                      <Building2 className="w-4 h-4" />
-                    )}
-                  </div>
-                  <div>
-                    <span className="font-bold text-white block">
-                      {selectedAccount?.bankName} ({selectedAccount?.bankCode})
-                    </span>
-                    <span className="text-[11px] text-slate-400 font-mono">
-                      {selectedAccount?.accountType === 'pago_movil'
-                        ? `Pago Móvil: ${selectedAccount.phone}`
-                        : `Cuenta: •••• ${selectedAccount?.accountNumber?.slice(-4)}`}
-                    </span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                  <span className="text-[10px] text-emerald-400 font-bold uppercase">Verificada</span>
+              <div className="p-3 rounded-md border border-ubii-border flex items-start gap-3">
+                <span className="w-9 h-9 rounded-sm bg-ubii-inset flex items-center justify-center text-ubii-accent shrink-0">
+                  {selectedAccount?.accountType === 'pago_movil' ? (
+                    <Smartphone className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
+                  ) : (
+                    <Building2 className="w-5 h-5" strokeWidth={1.75} aria-hidden="true" />
+                  )}
+                </span>
+                <div className="min-w-0">
+                  <p className="text-body font-semibold text-ubii-ink">
+                    {selectedAccount?.bankName} ({selectedAccount?.bankCode})
+                  </p>
+                  <p className="ubii-code text-meta text-ubii-muted break-all">
+                    {selectedAccount?.accountType === 'pago_movil'
+                      ? `Pago Móvil · ${selectedAccount.phone}`
+                      : `Cuenta ·•••• ${selectedAccount?.accountNumber?.slice(-4)}`}
+                  </p>
+                  <span className="ubii-badge-ok mt-1.5">Verificada</span>
                 </div>
               </div>
 
               {bankAccounts.length > 1 && (
-                <select
-                  value={selectedBankId}
-                  onChange={(e) => setSelectedBankId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-slate-300 text-xs focus:outline-none focus:border-ubii-cyan"
-                >
-                  {bankAccounts.map((acc) => (
-                    <option key={acc.id} value={acc.id}>
-                      {acc.bankName} - {acc.accountType === 'pago_movil' ? `Pago Móvil (${acc.phone})` : `Cuenta (••••${acc.accountNumber?.slice(-4)})`}
-                    </option>
-                  ))}
-                </select>
+                <div>
+                  <label htmlFor="loan-bank-account" className="sr-only">
+                    Cambiar cuenta de destino
+                  </label>
+                  <select
+                    id="loan-bank-account"
+                    value={selectedBankId}
+                    onChange={(e) => setSelectedBankId(e.target.value)}
+                    className="ubii-input"
+                  >
+                    {bankAccounts.map((acc) => (
+                      <option key={acc.id} value={acc.id}>
+                        {acc.bankName} -{' '}
+                        {acc.accountType === 'pago_movil'
+                          ? `Pago Móvil (${acc.phone})`
+                          : `Cuenta (••••${acc.accountNumber?.slice(-4)})`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               )}
             </div>
           )}
         </div>
 
-        {/* Detailed Breakdown */}
-        <div className="p-4 rounded-2xl bg-slate-900/60 border border-white/5 space-y-2 mb-5 text-xs">
-          <div className="flex justify-between text-slate-400">
-            <span>Capital Solicitado:</span>
-            <span className="text-white font-semibold">${selectedAmount.toFixed(2)} USD</span>
+        {/* Desglose */}
+        <dl className="divide-y divide-ubii-border border-y border-ubii-border text-meta">
+          <div className="py-2.5 flex items-center justify-between gap-4">
+            <dt className="text-ubii-muted">Capital solicitado</dt>
+            <dd className="ubii-num font-semibold text-ubii-ink">{formatUSD(selectedAmount)}</dd>
           </div>
-          <div className="flex justify-between text-slate-400">
-            <span>Tasa de Interés:</span>
-            <span className="text-white font-semibold flex items-center gap-1">
+          <div className="py-2.5 flex items-center justify-between gap-4">
+            <dt className="text-ubii-muted">Tasa de interés</dt>
+            <dd className="ubii-num font-semibold text-ubii-ink">
               {interestRate === 0 ? (
-                <span className="text-emerald-400 font-bold">0.0% (Beneficio Semilla 🎉)</span>
+                <>
+                  {ratePercent} <span className="text-ubii-ok">(beneficio del nivel Semilla)</span>
+                </>
               ) : (
-                <span>{(interestRate * 100).toFixed(1)}% mensual ({user.tierName})</span>
+                <>{ratePercent} mensual</>
               )}
-            </span>
+            </dd>
           </div>
-          <div className="flex justify-between text-slate-400">
-            <span>Interés Total:</span>
-            <span className="text-white font-semibold">${totalInterest.toFixed(2)} USD</span>
+          <div className="py-2.5 flex items-center justify-between gap-4">
+            <dt className="text-ubii-muted">Interés total</dt>
+            <dd className="ubii-num font-semibold text-ubii-ink">{formatUSD(totalInterest)}</dd>
           </div>
-          <div className="pt-2 border-t border-white/10 flex justify-between items-baseline">
-            <span className="text-slate-300 font-bold">Cuota Semanal:</span>
-            <span className="text-base font-extrabold text-ubii-cyan">
-              ${weeklyInstallment.toFixed(2)} <span className="text-[10px] text-slate-400 font-normal">/ sem</span>
-            </span>
+          <div className="py-2.5 flex items-center justify-between gap-4">
+            <dt className="text-body font-semibold text-ubii-ink">Cuota semanal</dt>
+            <dd className="ubii-num text-h2 text-ubii-ink">
+              {formatUSD(weeklyInstallment)} <span className="text-meta font-normal text-ubii-muted">/ semana</span>
+            </dd>
           </div>
-        </div>
+        </dl>
 
-        {/* Trust Badge */}
-        <div className="flex items-center gap-2 text-xs text-slate-400 mb-4 bg-ubii-cardElevated p-3 rounded-xl border border-white/5">
-          <ShieldCheck className="w-4 h-4 text-ubii-emerald flex-shrink-0" />
-          <span>El dinero se transfiere directamente a tu banco registrado en Bolívares a la tasa oficial BCV.</span>
-        </div>
+        <p className="ubii-notice-info">
+          <ShieldCheck className="w-4 h-4 text-ubii-accent shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden="true" />
+          <span>
+            {isQuoting
+              ? 'Calculando el plan de pagos…'
+              : 'El dinero se transfiere a tu cuenta registrada en bolívares, a la tasa oficial BCV.'}
+          </span>
+        </p>
 
         {error && (
-          <div className="p-3 mb-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-[11px] text-rose-400 flex items-center gap-1.5">
-            <AlertCircle className="w-4 h-4 shrink-0" />
+          <p role="alert" className="ubii-notice-danger">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.75} aria-hidden="true" />
             <span>{error}</span>
-          </div>
+          </p>
         )}
 
-        {/* Action Button */}
         <button
+          type="button"
           onClick={handleApply}
           disabled={isSubmitting || user.availableLimit <= 0 || bankAccounts.length === 0}
-          className="w-full py-4 rounded-2xl bg-gradient-to-r from-ubii-purple to-ubii-cyan hover:opacity-95 active:scale-[0.98] transition font-bold text-sm text-black flex items-center justify-center gap-2 shadow-ubii-cyan disabled:opacity-50 disabled:cursor-not-allowed"
+          className="ubii-btn-primary w-full"
         >
           {isSubmitting ? (
-            <div className="w-5 h-5 border-2 border-black border-t-transparent rounded-full animate-spin" />
-          ) : bankAccounts.length === 0 ? (
-            <span>Registra tu cuenta bancaria para solicitar</span>
-          ) : (
             <>
-              <Sparkles className="w-4 h-4 fill-black" />
-              <span>Confirmar y Desembolsar a Mi Banco</span>
+              <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+              <span>Enviando solicitud…</span>
             </>
+          ) : bankAccounts.length === 0 ? (
+            <span>Registra tu cuenta para solicitar</span>
+          ) : (
+            <span>Confirmar y solicitar desembolso</span>
           )}
         </button>
 
@@ -365,6 +368,6 @@ export const LoanSimulatorModal: React.FC<LoanSimulatorModalProps> = ({
           }}
         />
       </div>
-    </div>
+    </ModalShell>
   );
 };
