@@ -221,6 +221,17 @@ services:
       EMAIL_FROM: ${EMAIL_FROM:-"Ubii Lending <notificaciones@ubii.dev>"}
       CORS_ORIGIN: ${APP_PUBLIC_URL},http://localhost:8081,http://127.0.0.1:8081
       BCV_FALLBACK_RATE: ${BCV_FALLBACK_RATE:-45.85}
+      # --- Pasarela de pagos Binance Pay (USDT/USDC) ---
+      # Sin estas variables el modulo responde 503 explicito y NO simula
+      # el cobro. Con las tres claves rellenas y ENABLED=true se activa.
+      BINANCE_PAY_ENABLED: ${BINANCE_PAY_ENABLED:-false}
+      BINANCE_PAY_API_KEY: ${BINANCE_PAY_API_KEY:-}
+      BINANCE_PAY_SECRET_KEY: ${BINANCE_PAY_SECRET_KEY:-}
+      BINANCE_PAY_MERCHANT_ID: ${BINANCE_PAY_MERCHANT_ID:-}
+      BINANCE_PAY_RETURN_URL: ${BINANCE_PAY_RETURN_URL:-}
+      # Clave del API para integraciones servidor-a-servidor (webhooks, jobs).
+      # Vacia: los endpoints de personal exigen un JWT de Supabase valido.
+      STAFF_API_KEY: ${STAFF_API_KEY:-}
       # El backend esta detras del nginx de la PWA: sin esto, `req.ip` es
       # siempre la IP del proxy y el rate limiting trata a todos como uno.
       TRUST_PROXY_HOPS: "1"
