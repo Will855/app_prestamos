@@ -34,7 +34,7 @@ export function AuthStepBiometrics({
 
       <div className="space-y-2">
         {/* 1. Cedula */}
-        <div className="p-3 rounded-md border border-ubii-border flex items-center justify-between gap-3">
+        <div className="p-3 rounded-md border border-ubii-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <span
               className={`w-10 h-10 rounded-sm flex items-center justify-center shrink-0 ${
@@ -58,7 +58,7 @@ export function AuthStepBiometrics({
           <button
             type="button"
             onClick={onOpenCedulaCamera}
-            className={cedulaPhoto ? 'ubii-btn-secondary shrink-0' : 'ubii-btn-primary shrink-0'}
+            className={cedulaPhoto ? 'ubii-btn-secondary sm:shrink-0' : 'ubii-btn-primary sm:shrink-0'}
           >
             <Camera className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
             <span>{cedulaPhoto ? 'Cambiar' : 'Abrir cámara'}</span>
@@ -66,7 +66,7 @@ export function AuthStepBiometrics({
         </div>
 
         {/* 2. Selfie */}
-        <div className="p-3 rounded-md border border-ubii-border flex items-center justify-between gap-3">
+        <div className="p-3 rounded-md border border-ubii-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <span
               className={`w-10 h-10 rounded-sm flex items-center justify-center shrink-0 ${
@@ -90,7 +90,7 @@ export function AuthStepBiometrics({
           <button
             type="button"
             onClick={onOpenSelfieCamera}
-            className={selfiePhoto ? 'ubii-btn-secondary shrink-0' : 'ubii-btn-primary shrink-0'}
+            className={selfiePhoto ? 'ubii-btn-secondary sm:shrink-0' : 'ubii-btn-primary sm:shrink-0'}
           >
             <Camera className="w-4 h-4" strokeWidth={1.75} aria-hidden="true" />
             <span>{selfiePhoto ? 'Cambiar' : 'Abrir cámara'}</span>
