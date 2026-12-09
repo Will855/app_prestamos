@@ -17,6 +17,7 @@
  *   node deploy/sandbox-gateway.mjs
  *
  * Variables (con valores por defecto pensados para el sandbox):
+ *   GATEWAY_HOST=0.0.0.0     interfaz de escucha (0.0.0.0 = accesible desde la LAN)
  *   GATEWAY_PORT=5434        puerto de escucha
  *   GOTRUE_URL=http://127.0.0.1:5435
  *   POSTGREST_URL=http://127.0.0.1:3001
@@ -25,6 +26,7 @@
  */
 import http from 'http';
 
+const HOST = process.env.GATEWAY_HOST || '0.0.0.0';
 const PORT = parseInt(process.env.GATEWAY_PORT || '5434', 10);
 const GOTRUE_URL = process.env.GOTRUE_URL || 'http://127.0.0.1:5435';
 const POSTGREST_URL = process.env.POSTGREST_URL || 'http://127.0.0.1:3001';
@@ -32,7 +34,7 @@ const STORAGE_URL = process.env.STORAGE_URL || 'http://127.0.0.1:5437';
 
 const ALLOWED_ORIGINS = new Set(
   (process.env.ALLOWED_ORIGINS ||
-    'http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:8081,http://localhost:8081')
+    'http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:8081,http://localhost:8081,http://192.168.0.60:8081,http://192.168.0.60:4000')
     .split(',')
     .map((o) => o.trim())
     .filter(Boolean)
@@ -143,8 +145,8 @@ const server = http.createServer((req, res) => {
   res.end(JSON.stringify({ message: `Gateway: ruta no soportada ${req.url}` }));
 });
 
-server.listen(PORT, '127.0.0.1', () => {
-  console.log(`[gateway] escuchando en http://127.0.0.1:${PORT}`);
+server.listen(PORT, HOST, () => {
+  console.log(`[gateway] escuchando en http://${HOST}:${PORT}`);
   console.log(`[gateway]   /auth/v1/*    -> ${GOTRUE_URL}`);
   console.log(`[gateway]   /rest/v1/*    -> ${POSTGREST_URL}`);
   console.log(`[gateway]   /storage/v1/* -> ${STORAGE_URL}`);

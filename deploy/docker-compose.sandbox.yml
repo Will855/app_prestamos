@@ -12,8 +12,14 @@
 # A diferencia de produccion NO se levanta Frappe/ERPNext: el core contable
 # no es necesario para revisar la app y su imagen ocupa 3.8 GB.
 #
+# Los puertos que ve el NAVEGADOR (gateway, pwa, backend) se publican en
+# ${SANDBOX_BIND_IP} (0.0.0.0 por defecto) para que se puedan abrir desde la
+# LAN. Los puertos internos (postgres, gotrue, postgrest, storage) se quedan
+# en 127.0.0.1: no hace falta exponerlos y asi no se exponen a la red.
+#
 # Uso:
-#   docker compose --env-file .env.sandbox -f docker-compose.sandbox.yml up -d
+#   node deploy/generate-sandbox-env.mjs
+#   docker compose --env-file deploy/.env.sandbox -f deploy/docker-compose.sandbox.yml up -d
 # =============================================================================
 
 name: ubii-sandbox
@@ -39,7 +45,7 @@ services:
       # NO montado sobre /docker-entrypoint-initdb.d: ese directorio lo usa la
       # imagen para crear los roles anon/authenticated/authenticator. Si se
       # tapa, GoTrue y PostgREST no pueden autenticarse. Va en un subdirectorio
-      # aparte y lo ejecuta un servicio de inicializacion.
+      # aparte y lo ejecuta el servicio `init` de mas abajo.
       - ./postgres-init:/docker-entrypoint-initdb.d/zz-ubii:ro
     ports:
       - "127.0.0.1:5433:5432"
@@ -51,6 +57,36 @@ services:
       start_period: 30s
     networks: [ubii-sbx-net]
 
+  # ------------------------------------------------------------- Init
+  # Aplica, en este orden y de forma idempotente:
+  #   1. el password de los roles de la API (authenticator, supabase_auth_admin,
+  #      supabase_storage_admin) sin el cual PostgREST/GoTrue/Storage no
+  #      pueden autenticarse contra Postgres;
+  #   2. los permisos del esquema public;
+  #   3. las migraciones de backend/scripts/migrations.
+  # Los servicios que dependen de la BD esperan a que este termine.
+  init:
+    image: public.ecr.aws/supabase/postgres:17.6.1.143
+    container_name: ubii-sbx-init
+    restart: "no"
+    logging: *default-logging
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: postgres
+      PGUSER: supabase_admin
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      MIGRATIONS_DIR: /scripts/migrations
+    volumes:
+      - ./postgres-init:/init:ro
+      - ../backend/scripts:/scripts:ro
+    entrypoint: ["/bin/bash", "/init/run-init.sh"]
+    networks: [ubii-sbx-net]
+
   # ------------------------------------------------------------- Auth
   gotrue:
     image: public.ecr.aws/supabase/gotrue:v2.198.0
@@ -60,6 +96,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      init:
+        condition: service_completed_successfully
     environment:
       GOTRUE_API_HOST: 0.0.0.0
       GOTRUE_API_PORT: "9999"
@@ -75,6 +113,9 @@ services:
       GOTRUE_JWT_ISSUER: ${SUPABASE_PUBLIC_URL}/auth/v1
       GOTRUE_JWT_VALIDMETHODS: HS256,RS256,ES256
       GOTRUE_DISABLE_SIGNUP: "false"
+      # Sandbox: se permite una contrasena muy corta ("demo") para las cuentas
+      # de demostracion. En produccion el minimo es el de Supabase (6).
+      GOTRUE_PASSWORD_MIN_LENGTH: "4"
       GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
       GOTRUE_MAILER_AUTOCONFIRM: "true"
       GOTRUE_SITE_URL: ${APP_PUBLIC_URL}
@@ -99,6 +140,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      init:
+        condition: service_completed_successfully
     environment:
       PGRST_DB_URI: postgres://authenticator:${POSTGRES_PASSWORD}@postgres:5432/postgres
       PGRST_DB_SCHEMAS: public
@@ -125,6 +168,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      init:
+        condition: service_completed_successfully
     environment:
       PORT: "4000"
       DB_HOST: postgres
@@ -159,6 +204,8 @@ services:
         condition: service_healthy
       postgrest:
         condition: service_started
+      init:
+        condition: service_completed_successfully
     environment:
       SERVER_PORT: "5000"
       ANON_KEY: ${SUPABASE_ANON_KEY}
@@ -201,6 +248,8 @@ services:
         condition: service_healthy
       gotrue:
         condition: service_started
+      init:
+        condition: service_completed_successfully
     environment:
       NODE_ENV: production
       PORT: "4000"
@@ -219,7 +268,7 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
       EMAIL_FROM: ${EMAIL_FROM:-"Ubii Lending <notificaciones@ubii.dev>"}
-      CORS_ORIGIN: ${APP_PUBLIC_URL},http://localhost:8081,http://127.0.0.1:8081
+      CORS_ORIGIN: ${APP_PUBLIC_URL},${APP_API_URL},http://localhost:8081,http://127.0.0.1:8081
       BCV_FALLBACK_RATE: ${BCV_FALLBACK_RATE:-45.85}
       # --- Pasarela de pagos Binance Pay (USDT/USDC) ---
       # Sin estas variables el modulo responde 503 explicito y NO simula
@@ -236,7 +285,7 @@ services:
       # siempre la IP del proxy y el rate limiting trata a todos como uno.
       TRUST_PROXY_HOPS: "1"
     ports:
-      - "127.0.0.1:4000:4000"
+      - "${SANDBOX_BIND_IP:-0.0.0.0}:4000:4000"
     networks: [ubii-sbx-net]
 
   # ---------------------------------------------------------------- PWA
@@ -257,7 +306,37 @@ services:
       backend:
         condition: service_started
     ports:
-      - "127.0.0.1:8081:80"
+      - "${SANDBOX_BIND_IP:-0.0.0.0}:8081:80"
+    networks: [ubii-sbx-net]
+
+  # ------------------------------------------------------------ Gateway
+  # Un unico origen para el navegador: reparte /auth/v1 (GoTrue), /rest/v1
+  # (PostgREST) y /storage/v1 (Storage) replicando el papel del kong de
+  # Supabase, que no esta disponible en este entorno.
+  gateway:
+    image: node:22-alpine
+    container_name: ubii-sbx-gateway
+    restart: unless-stopped
+    logging: *default-logging
+    depends_on:
+      gotrue:
+        condition: service_started
+      postgrest:
+        condition: service_started
+      storage:
+        condition: service_started
+    environment:
+      GATEWAY_HOST: "0.0.0.0"
+      GATEWAY_PORT: "5434"
+      GOTRUE_URL: http://gotrue:9999
+      POSTGREST_URL: http://postgrest:3000
+      STORAGE_URL: http://storage:5000
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS}
+    volumes:
+      - ./sandbox-gateway.mjs:/app/sandbox-gateway.mjs:ro
+    command: ["node", "/app/sandbox-gateway.mjs"]
+    ports:
+      - "${SANDBOX_BIND_IP:-0.0.0.0}:5434:5434"
     networks: [ubii-sbx-net]
 
 networks:
