@@ -61,7 +61,11 @@ shift || true
 case "$cmd" in
   # --------------------------------------------------------------------
   # Prepara la VM: comprueba el repo y genera el .env con secretos aleatorios.
-  # El .env se genera FUERA del repo y se sube por scp con modo 600.
+  #
+  # El .env se genera EN LA VM (si tiene Node): asi, si ya existe, el
+  # generador RECICLA los secretos (password de Postgres, secret de JWT) y
+  # la base de datos sigue viva. Generarlo aqui y subirlo por scp los
+  # rotaria y dejaria la base inutilizable.
   # --------------------------------------------------------------------
   bootstrap)
     if [ -z "$APP_PUBLIC_URL" ]; then
@@ -71,18 +75,23 @@ case "$cmd" in
     echo ">> Comprobando el repo en la VM..."
     ssh_vm "test -d $REMOTE_DIR/.git && echo '   repo OK: $REMOTE_DIR'"
 
-    echo ">> Generando el .env con secretos aleatorios..."
-    tmp_env="$(mktemp -t ubii-env-XXXXXX)"
-    trap 'rm -f "$tmp_env"' EXIT
-    chmod 600 "$tmp_env"
-    SB_APP_PUBLIC_URL="$APP_PUBLIC_URL" \
-    SB_SUPABASE_PUBLIC_URL="$SUPABASE_PUBLIC_URL" \
-      node deploy/generate-sandbox-env.mjs "$tmp_env"
-
-    echo ">> Subiendo el .env a la VM (modo 600)..."
-    scp "${SSH_OPTS[@]}" "$tmp_env" "$VM_HOST:ubii-deploy-env.tmp"
-    ssh_vm "cd $REMOTE_DIR && mkdir -p \$(dirname $ENV_FILE) && \
-      mv -f ~/ubii-deploy-env.tmp $ENV_FILE && chmod 600 $ENV_FILE && ls -l $ENV_FILE"
+    if ssh_vm "command -v node >/dev/null 2>&1"; then
+      echo ">> Generando el .env en la VM (secretos reciclados si ya habia .env)..."
+      ssh_vm "cd $REMOTE_DIR && SB_APP_PUBLIC_URL='$APP_PUBLIC_URL' \
+        SB_SUPABASE_PUBLIC_URL='$SUPABASE_PUBLIC_URL' \
+        node deploy/generate-sandbox-env.mjs $ENV_FILE && chmod 600 $ENV_FILE && ls -l $ENV_FILE"
+    else
+      echo ">> La VM no tiene Node: se genera el .env aqui y se sube (rota los secretos)."
+      tmp_env="$(mktemp -t ubii-env-XXXXXX)"
+      trap 'rm -f "$tmp_env"' EXIT
+      chmod 600 "$tmp_env"
+      SB_APP_PUBLIC_URL="$APP_PUBLIC_URL" \
+      SB_SUPABASE_PUBLIC_URL="$SUPABASE_PUBLIC_URL" \
+        node deploy/generate-sandbox-env.mjs "$tmp_env"
+      scp "${SSH_OPTS[@]}" "$tmp_env" "$VM_HOST:ubii-deploy-env.tmp"
+      ssh_vm "cd $REMOTE_DIR && mkdir -p \$(dirname $ENV_FILE) && \
+        mv -f ~/ubii-deploy-env.tmp $ENV_FILE && chmod 600 $ENV_FILE && ls -l $ENV_FILE"
+    fi
     ;;
 
   # --------------------------------------------------------------------
