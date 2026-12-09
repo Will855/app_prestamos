@@ -360,13 +360,18 @@ function AppShell({
 /**
  * Aviso superior accesible: region viva cortés, sin rebote y sin emoji.
  * El contenedor existe siempre para que los lectores anuncien el cambio.
+ *
+ * En movil el aviso va en el flujo, encima del contenido: flotante tapaba la
+ * cabecera. En escritorio sigue fijo, junto a la barra lateral.
  */
 function ToastNotice({ message, onDismiss }: { message: string | null; onDismiss: () => void }) {
   return (
     <div
       role="status"
       aria-live="polite"
-      className="fixed top-3 left-3 right-3 md:left-[248px] md:right-auto md:w-[420px] z-50 pointer-events-none"
+      className={`pointer-events-none z-50 md:fixed md:top-3 md:left-[248px] md:right-auto md:w-[420px] ${
+        message ? 'px-4 pt-3 md:px-0 md:pt-0' : ''
+      }`}
     >
       {message && (
         <div className="pointer-events-auto flex items-start gap-2.5 p-3 rounded-md bg-ubii-surface border border-ubii-border shadow-overlay">

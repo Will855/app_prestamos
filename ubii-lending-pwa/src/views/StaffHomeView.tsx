@@ -119,12 +119,12 @@ export function StaffHomeView({ onNavigateTab, onToast }: StaffHomeViewProps) {
       )}
 
       <div className="grid gap-4 md:gap-6 lg:grid-cols-12 items-start">
-        <div className="lg:col-span-7 space-y-4">
+        <div className="lg:col-span-7 space-y-4 min-w-0">
           {/* Saldo por cobrar: unica superficie de tinta en la vista */}
           <div className="ubii-ledger p-5">
             <p className="text-meta text-ubii-ground/75">Saldo por cobrar</p>
-            <p className="text-figure ubii-num text-ubii-ground mt-1">{fmt(p.outstandingAmount)}</p>
-            <dl className="mt-4 pt-4 border-t border-ubii-ledger-border grid grid-cols-3 gap-3 text-meta">
+            <p className="text-figure ubii-num text-ubii-ground mt-1 break-words">{fmt(p.outstandingAmount)}</p>
+            <dl className="mt-4 pt-4 border-t border-ubii-ledger-border grid grid-cols-1 sm:grid-cols-3 gap-3 text-meta">
               <div>
                 <dt className="text-ubii-ground/70">Colocado</dt>
                 <dd className="ubii-num font-semibold text-ubii-ground mt-0.5">{fmt(p.disbursedAmount)}</dd>
@@ -145,7 +145,7 @@ export function StaffHomeView({ onNavigateTab, onToast }: StaffHomeViewProps) {
             <button
               type="button"
               onClick={() => onNavigateTab('portfolio')}
-              className="ubii-card p-4 text-left transition-colors duration-150 ease-ubii hover:bg-ubii-inset/60 active:bg-ubii-inset"
+              className="ubii-card p-4 min-w-0 text-left transition-colors duration-150 ease-ubii hover:bg-ubii-inset/60 active:bg-ubii-inset"
             >
               <Banknote className="w-5 h-5 text-ubii-ok" strokeWidth={1.75} aria-hidden="true" />
               <span className="block text-meta text-ubii-muted mt-2">Cobrado hoy</span>
@@ -155,7 +155,7 @@ export function StaffHomeView({ onNavigateTab, onToast }: StaffHomeViewProps) {
             <button
               type="button"
               onClick={() => onNavigateTab('portfolio')}
-              className="ubii-card p-4 text-left transition-colors duration-150 ease-ubii hover:bg-ubii-inset/60 active:bg-ubii-inset"
+              className="ubii-card p-4 min-w-0 text-left transition-colors duration-150 ease-ubii hover:bg-ubii-inset/60 active:bg-ubii-inset"
             >
               <TrendingUp className="w-5 h-5 text-ubii-accent" strokeWidth={1.75} aria-hidden="true" />
               <span className="block text-meta text-ubii-muted mt-2">Colocado hoy</span>
@@ -164,7 +164,7 @@ export function StaffHomeView({ onNavigateTab, onToast }: StaffHomeViewProps) {
           </div>
         </div>
 
-        <div className="lg:col-span-5 space-y-4">
+        <div className="lg:col-span-5 space-y-4 min-w-0">
           {/* Alertas que exigen accion */}
           {(p.overdueLoans > 0 || t.pendingReconciliation > 0) && (
             <div className="space-y-2">
