@@ -40,6 +40,22 @@ function deriveApiUrl(appPublicUrl) {
 
 const APP_API_URL = process.env.SB_APP_API_URL || deriveApiUrl(APP_PUBLIC_URL);
 
+/**
+ * Interfaz de publicacion del API (:4000) y del gateway (:5434).
+ *
+ * En el sandbox local se quiere poder abrirlos desde la LAN (0.0.0.0); en
+ * un despliegue con dominio (la VM de instabox) no: se quedan en 127.0.0.1.
+ * Se puede forzar con SB_SANDBOX_BIND_IP.
+ */
+function deriveSandboxBindIp(appPublicUrl) {
+  if (process.env.SB_SANDBOX_BIND_IP) return process.env.SB_SANDBOX_BIND_IP;
+  const hostname = new URL(appPublicUrl).hostname;
+  const isLocal = ['127.0.0.1', 'localhost', '::1'].includes(hostname);
+  return isLocal ? '0.0.0.0' : '127.0.0.1';
+}
+
+const SANDBOX_BIND_IP = deriveSandboxBindIp(APP_PUBLIC_URL);
+
 // Origenes que el navegador puede usar contra el gateway (CORS) y el API.
 // Incluye siempre los de loopback para poder trabajar desde el propio host.
 const ALLOWED_ORIGINS =
@@ -132,9 +148,10 @@ ALLOWED_ORIGINS=${ALLOWED_ORIGINS}
 # --- Interfaz de publicacion de puertos (docker-compose.sandbox.yml) ---
 # PWA (:8081). Es el puerto que publica el proxy de instabox en la VM.
 PWA_BIND_IP=0.0.0.0
-# API Express (:4000) y gateway (:5434). 127.0.0.1 = solo local.
-# En el sandbox local, poner 0.0.0.0 si se abren desde la LAN.
-SANDBOX_BIND_IP=127.0.0.1
+# API Express (:4000) y gateway (:5434).
+#   0.0.0.0  = accesibles desde la LAN (sandbox local)
+#   127.0.0.1 = solo desde la maquina (despliegues con dominio)
+SANDBOX_BIND_IP=${SANDBOX_BIND_IP}
 
 # --- Modo de ejecucion ---
 # En produccion el OTP NUNCA se devuelve en la respuesta de /api/auth/send-otp.
