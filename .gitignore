@@ -13,6 +13,10 @@ build/
 .env.*
 !.env.example
 
+# Credenciales de los usuarios de prueba generados por deploy/seed-demo-users.mjs
+demo-users.json
+deploy/demo-users.json
+
 # Logs
 *.log
 npm-debug.log*
