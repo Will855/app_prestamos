@@ -112,7 +112,7 @@ services:
       GOTRUE_JWT_ADMIN_ROLES: service_role
       GOTRUE_JWT_ISSUER: ${SUPABASE_PUBLIC_URL}/auth/v1
       GOTRUE_JWT_VALIDMETHODS: HS256,RS256,ES256
-      GOTRUE_DISABLE_SIGNUP: "false"
+      GOTRUE_DISABLE_SIGNUP: "true"
       # Sandbox: se permite una contrasena muy corta ("demo") para las cuentas
       # de demostracion. En produccion el minimo es el de Supabase (6).
       GOTRUE_PASSWORD_MIN_LENGTH: "4"
