@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: CI backend (Node)
+    uses: Will855/.github/.github/workflows/ci-node.yml@v1
+    timeout-minutes: 10
+    with:
+      node-version: "22"
+      working-directory: "backend"
+      package-manager: "npm"
+      run-tests: false
+
+  migraciones:
+    name: CI migraciones SQL
+    uses: Will855/.github/.github/workflows/ci-sql.yml@v1
+    timeout-minutes: 5
+    with:
+      path: "backend/scripts/migrations"
+      pattern: "*.sql"
