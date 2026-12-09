@@ -16,9 +16,53 @@ const SUPABASE_PUBLIC_URL = process.env.SB_SUPABASE_PUBLIC_URL || 'http://127.0.
 const APP_PUBLIC_URL = process.env.SB_APP_PUBLIC_URL || 'http://127.0.0.1:8081';
 const ISSUER = `${SUPABASE_PUBLIC_URL}/auth/v1`;
 
-const secret = crypto.randomBytes(48).toString('base64url');
-const postgresPassword = crypto.randomBytes(24).toString('base64url');
-const realtimeSecret = crypto.randomBytes(32).toString('base64url');
+// URL publica del API Express. Se deriva de la de la PWA cambiando el
+// puerto, de modo que ambos extremos publicos quedan en el mismo host.
+const APP_API_URL = process.env.SB_APP_API_URL
+  || `${new URL(APP_PUBLIC_URL).protocol}//${new URL(APP_PUBLIC_URL).hostname}:4000`;
+
+// Origenes que el navegador puede usar contra el gateway (CORS) y el API.
+// Incluye siempre los de loopback para poder trabajar desde el propio host.
+const ALLOWED_ORIGINS = process.env.SB_ALLOWED_ORIGINS || [
+  APP_PUBLIC_URL,
+  APP_API_URL,
+  'http://127.0.0.1:8081',
+  'http://localhost:8081',
+  'http://127.0.0.1:4000',
+  'http://localhost:4000',
+  'http://127.0.0.1:5173',
+  'http://localhost:5173',
+].join(',');
+
+/**
+ * Lee los valores simples de un .env existente (KEY=VALUE, una por linea).
+ * Se usa para RECICLAR los secretos cuando el sandbox ya tiene una base de
+ * datos viva: cambiar las URLs publicas (por ejemplo, de loopback a la IP de
+ * la LAN) obliga a volver a firmar las claves anon/service_role, pero no
+ * debe invalidar la password de Postgres ni el secret de JWT, porque eso
+ * dejaria el sandbox sin acceso a su propia base de datos.
+ */
+function readExistingEnv(file) {
+  const out = {};
+  if (!fs.existsSync(file)) return out;
+  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+    const m = line.match(/^([A-Z0-9_]+)=(.*)$/);
+    if (m) out[m[1]] = m[2].trim();
+  }
+  return out;
+}
+
+const target = path.join(__dirname, '.env.sandbox');
+const existing = readExistingEnv(target);
+
+// Con SB_NEW_SECRETS=1 se fuerza el giro completo de secretos (solo tiene
+// sentido con una base de datos recien creada o vacia).
+const recycle = process.env.SB_NEW_SECRETS !== '1'
+  && Boolean(existing.SUPABASE_JWT_SECRET && existing.POSTGRES_PASSWORD && existing.REALTIME_SECRET_KEY);
+
+const secret = recycle ? existing.SUPABASE_JWT_SECRET : crypto.randomBytes(48).toString('base64url');
+const postgresPassword = recycle ? existing.POSTGRES_PASSWORD : crypto.randomBytes(24).toString('base64url');
+const realtimeSecret = recycle ? existing.REALTIME_SECRET_KEY : crypto.randomBytes(32).toString('base64url');
 
 function signJwt(payload) {
   const header = { alg: 'HS256', typ: 'JWT' };
@@ -56,6 +100,11 @@ REALTIME_SECRET_KEY=${realtimeSecret}
 # misma.
 SUPABASE_PUBLIC_URL=${SUPABASE_PUBLIC_URL}
 APP_PUBLIC_URL=${APP_PUBLIC_URL}
+APP_API_URL=${APP_API_URL}
+
+# --- CORS ---
+# Origenes permitidos para el gateway (Supabase) y el API Express.
+ALLOWED_ORIGINS=${ALLOWED_ORIGINS}
 
 # --- Frappe / ERPNext (no se levanta en el sandbox) ---
 FRAPPE_URL=http://frappe:8000
@@ -73,9 +122,11 @@ EMAIL_FROM="Ubii Lending <notificaciones@ubii.dev>"
 BCV_FALLBACK_RATE=45.85
 `;
 
-const target = path.join(__dirname, '.env.sandbox');
 fs.writeFileSync(target, env, { mode: 0o600 });
 console.log(`OK -> ${target}`);
+console.log(recycle
+  ? '   secretos: RECICLADOS del .env.sandbox existente (base de datos preservada)'
+  : '   secretos: NUEVOS (base de datos vacia)');
 console.log(`   SUPABASE_PUBLIC_URL = ${SUPABASE_PUBLIC_URL}`);
 console.log(`   APP_PUBLIC_URL      = ${APP_PUBLIC_URL}`);
 console.log(`   issuer de los JWT   = ${ISSUER}`);
