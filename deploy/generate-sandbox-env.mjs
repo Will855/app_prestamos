@@ -101,7 +101,14 @@ const recycle = process.env.SB_NEW_SECRETS !== '1'
 
 const secret = recycle ? existing.SUPABASE_JWT_SECRET : crypto.randomBytes(48).toString('base64url');
 const postgresPassword = recycle ? existing.POSTGRES_PASSWORD : crypto.randomBytes(24).toString('base64url');
-const realtimeSecret = recycle ? existing.REALTIME_SECRET_KEY : crypto.randomBytes(32).toString('base64url');
+
+// El secret de realtime es el SECRET_KEY_BASE de Phoenix, que exige al
+// menos 64 bytes: con menos, el servicio responde 500 en / y el healthcheck
+// lo marca como unhealthy. 48 bytes en base64url son 64 caracteres.
+const realtimeSecret =
+  recycle && existing.REALTIME_SECRET_KEY && existing.REALTIME_SECRET_KEY.length >= 64
+    ? existing.REALTIME_SECRET_KEY
+    : crypto.randomBytes(48).toString('base64url');
 
 // Las claves anon y service_role se RECICLAN tambien cuando el secret de
 // JWT no cambia. Firmarlas de nuevo dariya una clave distinta (el payload
