@@ -329,6 +329,7 @@ async function createBorrower(client, target) {
 
 /** Alta del personal: fila en public.ubii_staff (rol por defecto: analyst). */
 async function createStaff(client, target) {
+  const fullName = `${target.firstName} ${target.lastName}`.trim();
   await client.query('BEGIN');
   try {
     const branch = await client.query(
@@ -348,7 +349,7 @@ async function createStaff(client, target) {
       [
         target.authUserId,
         target.email,
-        target.fullName,
+        fullName,
         target.cedulaType,
         target.cedulaNumber,
         target.phone,
