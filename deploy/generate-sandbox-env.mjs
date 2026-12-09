@@ -3,7 +3,11 @@
  * Genera el .env del sandbox con secretos aleatorios y las claves anon y
  * service_role de Supabase (JWT HS256 firmados con SUPABASE_JWT_SECRET).
  *
- *   node deploy/generate-sandbox-env.mjs
+ *   node deploy/generate-sandbox-env.mjs [fichero destino]
+ *
+ * Por defecto escribe deploy/.env.sandbox. Se puede elegir otro destino
+ * (por ejemplo deploy/.env en la VM) como primer argumento o con
+ * SB_ENV_FILE.
  */
 import crypto from 'crypto';
 import fs from 'fs';
@@ -16,23 +20,42 @@ const SUPABASE_PUBLIC_URL = process.env.SB_SUPABASE_PUBLIC_URL || 'http://127.0.
 const APP_PUBLIC_URL = process.env.SB_APP_PUBLIC_URL || 'http://127.0.0.1:8081';
 const ISSUER = `${SUPABASE_PUBLIC_URL}/auth/v1`;
 
-// URL publica del API Express. Se deriva de la de la PWA cambiando el
-// puerto, de modo que ambos extremos publicos quedan en el mismo host.
-const APP_API_URL = process.env.SB_APP_API_URL
-  || `${new URL(APP_PUBLIC_URL).protocol}//${new URL(APP_PUBLIC_URL).hostname}:4000`;
+/**
+ * URL publica del API Express.
+ *
+ * En local (host de loopback) el API se abre en su propio puerto 4000. En
+ * un despliegue con dominio (p. ej. la VM de instabox) el nginx de la PWA
+ * hace de proxy de /api: el origen publico es el MISMO que el de la PWA, y
+ * poner un puerto distinto en la URL generaria un origen que no existe.
+ */
+function deriveApiUrl(appPublicUrl) {
+  const u = new URL(appPublicUrl);
+  const isLocal = ['127.0.0.1', 'localhost', '::1'].includes(u.hostname);
+  if (isLocal) {
+    u.port = '4000';
+    return u.toString().replace(/\/$/, '');
+  }
+  return u.origin;
+}
+
+const APP_API_URL = process.env.SB_APP_API_URL || deriveApiUrl(APP_PUBLIC_URL);
 
 // Origenes que el navegador puede usar contra el gateway (CORS) y el API.
 // Incluye siempre los de loopback para poder trabajar desde el propio host.
-const ALLOWED_ORIGINS = process.env.SB_ALLOWED_ORIGINS || [
-  APP_PUBLIC_URL,
-  APP_API_URL,
-  'http://127.0.0.1:8081',
-  'http://localhost:8081',
-  'http://127.0.0.1:4000',
-  'http://localhost:4000',
-  'http://127.0.0.1:5173',
-  'http://localhost:5173',
-].join(',');
+const ALLOWED_ORIGINS =
+  process.env.SB_ALLOWED_ORIGINS ||
+  [
+    ...new Set([
+      APP_PUBLIC_URL,
+      APP_API_URL,
+      'http://127.0.0.1:8081',
+      'http://localhost:8081',
+      'http://127.0.0.1:4000',
+      'http://localhost:4000',
+      'http://127.0.0.1:5173',
+      'http://localhost:5173',
+    ]),
+  ].join(',');
 
 /**
  * Lee los valores simples de un .env existente (KEY=VALUE, una por linea).
@@ -52,7 +75,7 @@ function readExistingEnv(file) {
   return out;
 }
 
-const target = path.join(__dirname, '.env.sandbox');
+const target = process.argv[2] || process.env.SB_ENV_FILE || path.join(__dirname, '.env.sandbox');
 const existing = readExistingEnv(target);
 
 // Con SB_NEW_SECRETS=1 se fuerza el giro completo de secretos (solo tiene
@@ -106,6 +129,17 @@ APP_API_URL=${APP_API_URL}
 # Origenes permitidos para el gateway (Supabase) y el API Express.
 ALLOWED_ORIGINS=${ALLOWED_ORIGINS}
 
+# --- Interfaz de publicacion de puertos (docker-compose.sandbox.yml) ---
+# PWA (:8081). Es el puerto que publica el proxy de instabox en la VM.
+PWA_BIND_IP=0.0.0.0
+# API Express (:4000) y gateway (:5434). 127.0.0.1 = solo local.
+# En el sandbox local, poner 0.0.0.0 si se abren desde la LAN.
+SANDBOX_BIND_IP=127.0.0.1
+
+# --- Modo de ejecucion ---
+# En produccion el OTP NUNCA se devuelve en la respuesta de /api/auth/send-otp.
+NODE_ENV=production
+
 # --- Frappe / ERPNext (no se levanta en el sandbox) ---
 FRAPPE_URL=http://frappe:8000
 FRAPPE_API_KEY=
@@ -118,11 +152,28 @@ SMTP_USER=
 SMTP_PASS=
 EMAIL_FROM="Ubii Lending <notificaciones@ubii.dev>"
 
+# --- Pasarela de pagos Binance Pay (USDT/USDC) ---
+# Sin credenciales el modulo /api/binance responde 503 explicito y no simula
+# el cobro. Los demas metodos de cobro no dependen de esto.
+BINANCE_PAY_ENABLED=false
+BINANCE_PAY_API_KEY=
+BINANCE_PAY_SECRET_KEY=
+BINANCE_PAY_MERCHANT_ID=
+BINANCE_PAY_RETURN_URL=
+
+# --- Integraciones servidor-a-servidor (webhooks, jobs) ---
+# Vacia: los endpoints de personal exigen un JWT de Supabase valido.
+STAFF_API_KEY=
+
 # --- BCV ---
 BCV_FALLBACK_RATE=45.85
 `;
 
+fs.mkdirSync(path.dirname(target), { recursive: true });
 fs.writeFileSync(target, env, { mode: 0o600 });
+// writeFileSync solo aplica el modo al CREAR el fichero: si ya existia, el
+// permiso se queda como estaba. Se fuerza 600 siempre (contiene secretos).
+fs.chmodSync(target, 0o600);
 console.log(`OK -> ${target}`);
 console.log(recycle
   ? '   secretos: RECICLADOS del .env.sandbox existente (base de datos preservada)'

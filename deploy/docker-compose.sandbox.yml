@@ -12,10 +12,19 @@
 # A diferencia de produccion NO se levanta Frappe/ERPNext: el core contable
 # no es necesario para revisar la app y su imagen ocupa 3.8 GB.
 #
-# Los puertos que ve el NAVEGADOR (gateway, pwa, backend) se publican en
-# ${SANDBOX_BIND_IP} (0.0.0.0 por defecto) para que se puedan abrir desde la
-# LAN. Los puertos internos (postgres, gotrue, postgrest, storage) se quedan
-# en 127.0.0.1: no hace falta exponerlos y asi no se exponen a la red.
+# Los puertos que ve el NAVEGADOR se publican en interfaces distintas, para
+# que cada entorno elija su exposicion sin tocar este fichero:
+#
+#   ${PWA_BIND_IP}     :8081  PWA (nginx). Por defecto 0.0.0.0: es el puerto
+#                              que publica el proxy de instabox en la VM.
+#   ${SANDBOX_BIND_IP} :4000  API Express y :5434 gateway. Por defecto
+#                              127.0.0.1: no se exponen a la red.
+#
+# En el sandbox local, si se quiere abrir el API (:4000) o el gateway (:5434)
+# desde la LAN, se pone SANDBOX_BIND_IP=0.0.0.0 en deploy/.env.
+#
+# Los puertos internos (postgres, gotrue, postgrest, storage) se quedan
+# siempre en 127.0.0.1: no hace falta exponerlos y asi no se exponen a la red.
 #
 # Uso:
 #   node deploy/generate-sandbox-env.mjs
@@ -285,7 +294,7 @@ services:
       # siempre la IP del proxy y el rate limiting trata a todos como uno.
       TRUST_PROXY_HOPS: "1"
     ports:
-      - "${SANDBOX_BIND_IP:-0.0.0.0}:4000:4000"
+      - "${SANDBOX_BIND_IP:-127.0.0.1}:4000:4000"
     networks: [ubii-sbx-net]
 
   # ---------------------------------------------------------------- PWA
@@ -306,7 +315,7 @@ services:
       backend:
         condition: service_started
     ports:
-      - "${SANDBOX_BIND_IP:-0.0.0.0}:8081:80"
+      - "${PWA_BIND_IP:-0.0.0.0}:8081:80"
     networks: [ubii-sbx-net]
 
   # ------------------------------------------------------------ Gateway
@@ -336,7 +345,7 @@ services:
       - ./sandbox-gateway.mjs:/app/sandbox-gateway.mjs:ro
     command: ["node", "/app/sandbox-gateway.mjs"]
     ports:
-      - "${SANDBOX_BIND_IP:-0.0.0.0}:5434:5434"
+      - "${SANDBOX_BIND_IP:-127.0.0.1}:5434:5434"
     networks: [ubii-sbx-net]
 
 networks:
