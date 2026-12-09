@@ -80,6 +80,7 @@ case "$cmd" in
       ssh_vm "cd $REMOTE_DIR && SB_APP_PUBLIC_URL='$APP_PUBLIC_URL' \
         SB_SUPABASE_PUBLIC_URL='$SUPABASE_PUBLIC_URL' \
         node deploy/generate-sandbox-env.mjs $ENV_FILE && chmod 600 $ENV_FILE && ls -l $ENV_FILE"
+      echo ">> Si el .env ha cambiado, reconstruye los contenedores:  ./deploy.sh up"
     else
       echo ">> La VM no tiene Node: se genera el .env aqui y se sube (rota los secretos)."
       tmp_env="$(mktemp -t ubii-env-XXXXXX)"

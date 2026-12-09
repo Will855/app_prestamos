@@ -103,6 +103,16 @@ const secret = recycle ? existing.SUPABASE_JWT_SECRET : crypto.randomBytes(48).t
 const postgresPassword = recycle ? existing.POSTGRES_PASSWORD : crypto.randomBytes(24).toString('base64url');
 const realtimeSecret = recycle ? existing.REALTIME_SECRET_KEY : crypto.randomBytes(32).toString('base64url');
 
+// Las claves anon y service_role se RECICLAN tambien cuando el secret de
+// JWT no cambia. Firmarlas de nuevo dariya una clave distinta (el payload
+// lleva iat/exp), y entonces el bundle de la PWA (construido con la clave
+// vieja) dejaria de validar contra el GoTrue actual. Con SB_NEW_SECRETS=1
+// se fuerzan claves nuevas y hay que reconstruir la PWA.
+const reuseKeys =
+  recycle &&
+  Boolean(existing.SUPABASE_ANON_KEY) &&
+  Boolean(existing.SUPABASE_SERVICE_ROLE_KEY);
+
 function signJwt(payload) {
   const header = { alg: 'HS256', typ: 'JWT' };
   const b64 = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
@@ -114,8 +124,12 @@ function signJwt(payload) {
 const now = Math.floor(Date.now() / 1000);
 const exp = now + 60 * 60 * 24 * 365 * 10; // 10 años, como en Supabase local
 
-const anonKey = signJwt({ iss: ISSUER, role: 'anon', iat: now, exp });
-const serviceRoleKey = signJwt({ iss: ISSUER, role: 'service_role', iat: now, exp });
+const anonKey = reuseKeys
+  ? existing.SUPABASE_ANON_KEY
+  : signJwt({ iss: ISSUER, role: 'anon', iat: now, exp });
+const serviceRoleKey = reuseKeys
+  ? existing.SUPABASE_SERVICE_ROLE_KEY
+  : signJwt({ iss: ISSUER, role: 'service_role', iat: now, exp });
 
 const env = `# =============================================================================
 # UBII LENDING - ENTORNO SANDBOX (generado por generate-sandbox-env.mjs)
@@ -193,8 +207,12 @@ fs.writeFileSync(target, env, { mode: 0o600 });
 fs.chmodSync(target, 0o600);
 console.log(`OK -> ${target}`);
 console.log(recycle
-  ? '   secretos: RECICLADOS del .env.sandbox existente (base de datos preservada)'
+  ? '   secretos: RECICLADOS del fichero de entorno existente (base de datos preservada)'
   : '   secretos: NUEVOS (base de datos vacia)');
+console.log(`   claves anon/service_role: ${reuseKeys ? 'RECICLADAS' : 'NUEVAS'}`);
+if (reuseKeys) {
+  console.log('   (para rotar las claves: SB_NEW_SECRETS=1 y reconstruir la PWA)');
+}
 console.log(`   SUPABASE_PUBLIC_URL = ${SUPABASE_PUBLIC_URL}`);
 console.log(`   APP_PUBLIC_URL      = ${APP_PUBLIC_URL}`);
 console.log(`   issuer de los JWT   = ${ISSUER}`);
