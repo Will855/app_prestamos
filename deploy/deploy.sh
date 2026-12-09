@@ -156,11 +156,19 @@ case "$cmd" in
     echo ">> Subiendo el script de seed al contenedor backend..."
     compose_vm "cp $SEED_FILE backend:/app/seed-demo-users.mjs"
 
+    # Los argumentos se citan uno a uno para que los nombres con espacios
+    # lleguen enteros al script de seed.
+    seed_args=""
+    for a in "$@"; do
+      seed_args+=" $(printf '%q' "$a")"
+    done
+
     echo ">> Creando usuarios de prueba..."
     # umask 077 + redireccion: el fichero de credenciales nace en 600.
     # El JSON (stdout) va al fichero; el resumen legible va a stderr (consola).
+    # Se ANADE (>>) para no perder las credenciales de invocaciones previas.
     ssh_vm "cd $REMOTE_DIR && umask 077 && docker compose -f $COMPOSE_FILE --env-file $ENV_FILE \
-      exec -T backend node /app/seed-demo-users.mjs $* > ~/$CREDENTIALS_FILE"
+      exec -T backend node /app/seed-demo-users.mjs$seed_args >> ~/$CREDENTIALS_FILE"
     ssh_vm "chmod 600 ~/$CREDENTIALS_FILE && ls -l ~/$CREDENTIALS_FILE"
     ;;
 
